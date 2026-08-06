@@ -167,11 +167,15 @@ public sealed class JournalEventStore
             updDemand.Parameters.AddWithValue("@id", demandId);
             updDemand.ExecuteNonQuery();
 
+            // 库存池正常扣减（允许为负：负值 = 日志缺失买入、玩家直接用自己的库存提交的透支量）。
+            // 无记录时插入负值，保证「欠购 = 需求 - 已提交 - 可用持仓」计算正确。
             using var updStock = txn.Connection!.CreateCommand();
             updStock.CommandText =
-                "UPDATE StockItems SET Quantity = MAX(0, Quantity - @n) WHERE Commodity=@c;";
+                "INSERT INTO StockItems(Commodity, DisplayName, Quantity) VALUES(@c, @d, -@n) " +
+                "ON CONFLICT(Commodity) DO UPDATE SET Quantity = Quantity - @n, DisplayName = @d;";
             updStock.Parameters.AddWithValue("@n", count);
             updStock.Parameters.AddWithValue("@c", commodity);
+            updStock.Parameters.AddWithValue("@d", display);
             updStock.ExecuteNonQuery();
             return true;
         });

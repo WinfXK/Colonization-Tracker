@@ -45,9 +45,10 @@ public sealed class AggregationService
         {
             var required = reader.GetInt64(2);
             var submitted = reader.GetInt64(3);
-            var purchased = reader.GetInt64(4);
+            var purchased = reader.GetInt64(4); // 全局净持仓（可为负：日志缺失买入的透支量）
             var remaining = required - submitted;
-            var shortfall = Math.Max(0, required - purchased);
+            // 欠购 = 需求 - 已提交 - 可用持仓（正持仓部分）；透支（负持仓）不计入可用
+            var shortfall = Math.Max(0, required - submitted - Math.Max(0, purchased));
             var progress = required > 0 ? (double)submitted / required : 0.0;
             var display = reader.GetString(1);
 
@@ -61,7 +62,8 @@ public sealed class AggregationService
                 Remaining: remaining,
                 Shortfall: shortfall,
                 Progress: progress,
-                ProgressText: $"{progress * 100:0}%"));
+                ProgressText: $"{progress * 100:0}%",
+                PurchasedIsNegative: purchased < 0));
         }
 
         for (int i = 0; i < rows.Count; i++)

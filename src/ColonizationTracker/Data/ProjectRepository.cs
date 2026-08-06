@@ -247,7 +247,7 @@ public sealed class ProjectRepository
         return list;
     }
 
-    /// <summary>手动覆写全局库存数量（双击"已购买"）。</summary>
+    /// <summary>手动覆写全局库存数量（双击"已购买"）。允许负值：负 = 透支（日志缺失买入的直接提交量）。</summary>
     public void SetStockQuantity(string commodity, long quantity)
     {
         _db.WithWriter(conn =>
@@ -257,7 +257,7 @@ public sealed class ProjectRepository
                 "INSERT INTO StockItems(Commodity, DisplayName, Quantity) VALUES(@c, @c, @q) " +
                 "ON CONFLICT(Commodity) DO UPDATE SET Quantity=@q;";
             cmd.Parameters.AddWithValue("@c", commodity);
-            cmd.Parameters.AddWithValue("@q", Math.Max(0, quantity));
+            cmd.Parameters.AddWithValue("@q", quantity);
             cmd.ExecuteNonQuery();
             return 0;
         });

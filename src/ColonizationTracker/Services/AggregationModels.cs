@@ -6,12 +6,13 @@ public sealed record MaterialRow(
     string Commodity,        // 归一化 key
     string DisplayName,
     long Required,           // 选中站点需求总和
-    long Purchased,          // 全局库存池持仓
+    long Purchased,          // 全局库存池净持仓（可为负：日志缺失买入的透支量）
     long Submitted,          // 选中站点已提交总和
     long Remaining,          // Required - Submitted（剩余提交）
-    long Shortfall,          // max(0, Required - Purchased)（欠购）
+    long Shortfall,          // max(0, Required - Submitted - 可用持仓)（欠购）
     double Progress,         // 0..1
-    string ProgressText);    // 如 "35%"
+    string ProgressText,     // 如 "35%"
+    bool PurchasedIsNegative); // 持仓为负（透支）时 UI 红色提示
 
 /// <summary>右侧看板统计数据。</summary>
 public sealed record DashboardData(

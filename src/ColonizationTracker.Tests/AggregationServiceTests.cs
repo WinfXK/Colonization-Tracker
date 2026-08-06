@@ -65,7 +65,8 @@ public class AggregationServiceTests
         Assert.Equal(50, row.Submitted);
         Assert.Equal(40, row.Purchased);
         Assert.Equal(100, row.Remaining);   // 150-50
-        Assert.Equal(110, row.Shortfall);   // 150-40
+        Assert.Equal(60, row.Shortfall);    // 150-50-40（欠购 = 需求-已提交-可用持仓）
+        Assert.False(row.PurchasedIsNegative);
         Assert.Equal(1.0 / 3.0, row.Progress, 3);
         Assert.Equal("33%", row.ProgressText);
     }
@@ -81,6 +82,41 @@ public class AggregationServiceTests
         var row = new AggregationService(t.Db).GetMaterialRows(pid).Single();
 
         Assert.Equal(0, row.Shortfall);
+    }
+
+    [Fact]
+    public void Overdraft_Shortfall_ReflectsTrueGap()
+    {
+        // 用户场景：需求 20000，日志缺失买入直接交 12000（库存透支 -12000）
+        // 欠购应为 8000（而非 20000），否则玩家会重复购买
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Kereb Prospect", "Kereb", ("steel", "Steel", 20000));
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        new ProjectRepository(t.Db).SetDemandSubmitted(new ProjectRepository(t.Db).GetDemands(1)[0].Id, 12000);
+        new ProjectRepository(t.Db).SetStockQuantity("steel", -12000); // 透支（日志缺失买入）
+
+        var row = new AggregationService(t.Db).GetMaterialRows(pid).Single();
+
+        Assert.Equal(-12000, row.Purchased);
+        Assert.True(row.PurchasedIsNegative);
+        Assert.Equal(8000, row.Shortfall); // 20000-12000-0（透支不计可用）
+    }
+
+    [Fact]
+    public void Overdraft_ThenBuy_ShortfallDropsToZero()
+    {
+        // 透支 -12000 后再买入 20000 → 持仓 +8000，欠购归零
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Kereb Prospect", "Kereb", ("steel", "Steel", 20000));
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        new ProjectRepository(t.Db).SetDemandSubmitted(new ProjectRepository(t.Db).GetDemands(1)[0].Id, 12000);
+        new ProjectRepository(t.Db).SetStockQuantity("steel", 8000); // -12000 + 20000
+
+        var row = new AggregationService(t.Db).GetMaterialRows(pid).Single();
+
+        Assert.Equal(8000, row.Purchased);
+        Assert.False(row.PurchasedIsNegative);
+        Assert.Equal(0, row.Shortfall); // 20000-12000-8000
     }
 
     [Fact]

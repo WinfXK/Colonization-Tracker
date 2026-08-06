@@ -90,8 +90,8 @@ public class SimulatorScenarioTests : IDisposable
         Assert.Equal(200, t.GetStock("titanium"));
         Assert.Equal(220, t.GetStock("aluminium"));
         Assert.Equal(100, t.GetStock("water"));
-        Assert.Equal(-1, t.GetStock("gold"));          // 清单外买入被过滤
-        Assert.Equal(-1, t.GetStock("cmmcomposite"));  // 未购买过，无库存记录
+        Assert.Equal(-1, t.GetStock("gold"));         // 清单外买入被过滤
+        Assert.Equal(-50, t.GetStock("cmmcomposite")); // 未购买过直接提交 → 透支 -50
 
         // 提交: Steel 250（100+100+50）, CMM Composite 50, Aluminium 80
         Assert.Equal(250, t.GetSubmitted(1, "steel"));

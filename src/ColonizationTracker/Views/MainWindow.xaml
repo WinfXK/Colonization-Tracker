@@ -160,7 +160,19 @@
                             <DataGridTextColumn Header="商品名称" Binding="{Binding DisplayName}"
                                                 Width="*" MinWidth="240"/>
                             <DataGridTextColumn Header="需要" Binding="{Binding Required, StringFormat=N0}" Width="68"/>
-                            <DataGridTextColumn Header="已购买" Binding="{Binding Purchased, StringFormat=N0}" Width="68"/>
+                            <DataGridTextColumn Header="已购买" Binding="{Binding Purchased, StringFormat=N0}" Width="68">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PurchasedIsNegative}" Value="True">
+                                                <Setter Property="Foreground" Value="#E5484D"/>
+                                                <Setter Property="ToolTip"
+                                                        Value="库存透支：直接提交了自己携带的货物，日志未捕获到对应购买。欠购已按实际缺口计算。"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="已提交" Binding="{Binding Submitted, StringFormat=N0}" Width="68"/>
                             <DataGridTextColumn Header="剩余提交" Binding="{Binding Remaining, StringFormat=N0}" Width="72"/>
                             <DataGridTextColumn Header="欠购" Binding="{Binding Shortfall, StringFormat=N0}" Width="64"/>

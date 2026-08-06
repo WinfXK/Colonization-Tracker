@@ -175,8 +175,9 @@ public class JournalEventStoreTests
     }
 
     [Fact]
-    public void Sell_StockClampsAtZero()
+    public void Sell_BeyondStock_GoesNegative_AsOverdraft()
     {
+        // 超卖（库存不足或日志缺失买入）：库存扣成负数（透支），提交照记
         using var t = TestDb.Create();
         t.CreateProjectWithStation("P", "Kereb Prospect", "Kereb", ("steel", "Steel", 500));
         t.SetActiveProject(1);
@@ -184,16 +185,16 @@ public class JournalEventStoreTests
         store.Handle(Buy("steel", "Steel", 50));
 
         store.Handle(Dock("Kereb Prospect", "Kereb"));
-        store.Handle(Sell("steel", "Steel", 100)); // 超卖：库存钳到 0，提交照记
+        store.Handle(Sell("steel", "Steel", 100));
 
         Assert.Equal(100, t.GetSubmitted(1, "steel"));
-        Assert.Equal(0, t.GetStock("steel"));
+        Assert.Equal(-50, t.GetStock("steel")); // 50-100 = -50 透支
     }
 
     [Fact]
-    public void Sell_WithoutPriorBuy_StillRecordsSubmitted()
+    public void Sell_WithoutPriorBuy_CreatesNegativeStock()
     {
-        // 玩家可能从别处自带材料交付：只要站点匹配+清单含商品即记录提交
+        // 日志缺失买入：玩家用自己的库存直接提交 → 库存池创建负值（透支量）
         using var t = TestDb.Create();
         t.CreateProjectWithStation("P", "Kereb Prospect", "Kereb", ("steel", "Steel", 500));
         t.SetActiveProject(1);
@@ -203,7 +204,24 @@ public class JournalEventStoreTests
         store.Handle(Sell("steel", "Steel", 80));
 
         Assert.Equal(80, t.GetSubmitted(1, "steel"));
-        Assert.Equal(-1, t.GetStock("steel")); // 库存无记录，不扣
+        Assert.Equal(-80, t.GetStock("steel")); // 透支 80
+    }
+
+    [Fact]
+    public void Sell_AfterOverdraft_ThenBuy_RecoversPositive()
+    {
+        // 用户场景：需求 20000 缺买入日志直接交 12000（透支），再买 20000 回来 → 持仓 +8000
+        using var t = TestDb.Create();
+        t.CreateProjectWithStation("P", "Kereb Prospect", "Kereb", ("steel", "Steel", 20000));
+        t.SetActiveProject(1);
+        var store = CreateStore(t, out _);
+
+        store.Handle(Dock("Kereb Prospect", "Kereb"));
+        store.Handle(Sell("steel", "Steel", 12000)); // 日志缺买入，直接交
+        store.Handle(Buy("steel", "Steel", 20000));  // 玩家又买 20000
+
+        Assert.Equal(12000, t.GetSubmitted(1, "steel"));
+        Assert.Equal(8000, t.GetStock("steel")); // -12000 + 20000 = +8000
     }
 
     [Fact]

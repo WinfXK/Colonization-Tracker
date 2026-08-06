@@ -17,9 +17,10 @@ public partial class EditStockDialog : Window
 
     private void OnOk(object sender, RoutedEventArgs e)
     {
-        if (!long.TryParse(ValueBox.Text.Trim().Replace(",", ""), out var v) || v < 0)
+        if (!long.TryParse(ValueBox.Text.Trim().Replace(",", ""), out var v))
         {
-            MessageBox.Show("请输入非负整数。", "输入无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("请输入整数（负数表示透支，如日志缺失买入时直接提交的量）。",
+                "输入无效", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         NewValue = v;
