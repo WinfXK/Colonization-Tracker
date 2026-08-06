@@ -68,16 +68,29 @@ ColonizationTracker.Simulator [--scenario full|catchup|loop] [--dir <路径>] [-
 - **商品归一化**：ED 日志的 `Type` 为小写去空格（`cmmcomposite`），导入清单自动归一化匹配，杜绝数据错记。
 - **数据文件**：`colonization.db` 位于应用目录（便携），损坏时提示备份 `.corrupt` 后重建，绝不静默删库。
 
-## 单文件发布（便携版，免装 .NET）
+## 发布（两种方式）
+
+### 方式一：框架依赖单文件（推荐，约 2.5MB）
+
+只打包应用自身的依赖（SQLite 等），.NET 运行时使用系统共享安装：
+
+```powershell
+dotnet publish ColonizationTracker -c Release -r win-x64 -p:SelfContained=false `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+产物：`src\ColonizationTracker\bin\Release\net9.0-windows\win-x64\publish\ColonizationTracker.exe`（约 2.5MB）。**目标机器需安装 .NET 9 Desktop Runtime**（Windows 上从 [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0) 一键安装）。
+
+### 方式二：自包含单文件（约 64MB，免装 .NET）
+
+运行时整体打包，拷到任何 Windows x64 机器解压即用：
 
 ```powershell
 dotnet publish ColonizationTracker -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
-产物：`src\ColonizationTracker\bin\Release\net9.0-windows\win-x64\publish\ColonizationTracker.exe`（约 64MB 单文件，含 SQLite 原生库，解压即用）。
-
-> 注意：数据文件 `colonization.db` 跟随 exe 所在目录。开发版（bin 目录）与单文件版是**两份独立数据**，迁移可用「导出工程 → 导入工程」。
+> 注意：数据文件 `colonization.db` 跟随 exe 所在目录。开发版（bin 目录）与发布版是**两份独立数据**，迁移可用「导出工程 → 导入工程」。
 
 ## 项目结构
 
