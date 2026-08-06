@@ -71,7 +71,18 @@ ColonizationTracker.Simulator [--scenario full|catchup|loop] [--dir <路径>] [-
 
 ## 发布（两种方式）
 
-### 方式一：框架依赖单文件（推荐，约 2.5MB）
+### 方式一：自包含单文件（默认，约 61MB，免装 .NET）
+
+运行时整体打包，拷到任何 Windows x64 机器解压即用（无需安装 .NET）：
+
+```powershell
+dotnet publish ColonizationTracker -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+```
+
+产物：`src\ColonizationTracker\bin\Release\net9.0-windows\win-x64\publish\ColonizationTracker.exe`。
+
+### 方式二：框架依赖单文件（轻量备选，约 2.5MB）
 
 只打包应用自身的依赖（SQLite 等），.NET 运行时使用系统共享安装：
 
@@ -80,16 +91,9 @@ dotnet publish ColonizationTracker -c Release -r win-x64 -p:SelfContained=false 
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 ```
 
-产物：`src\ColonizationTracker\bin\Release\net9.0-windows\win-x64\publish\ColonizationTracker.exe`（约 2.5MB）。**目标机器需安装 .NET 9 Desktop Runtime**（Windows 上从 [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0) 一键安装）。
+**目标机器需安装 .NET 9 Desktop Runtime**（Windows 上从 [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0) 一键安装）。
 
-### 方式二：自包含单文件（约 64MB，免装 .NET）
-
-运行时整体打包，拷到任何 Windows x64 机器解压即用：
-
-```powershell
-dotnet publish ColonizationTracker -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-```
+> 说明：WPF 不支持代码裁剪（Trimmed）——.NET SDK 会直接报错 `NETSDK1168`，因此体积没有更小的选项。
 
 > 注意：数据文件 `colonization.db` 跟随 exe 所在目录。开发版（bin 目录）与发布版是**两份独立数据**，迁移可用「导出工程 → 导入工程」。
 
