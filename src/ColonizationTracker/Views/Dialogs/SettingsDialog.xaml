@@ -1,0 +1,23 @@
+<Window Background="{StaticResource BgBrush}" x:Class="ColonizationTracker.Views.Dialogs.SettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="全局设置" Width="480" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <StackPanel Margin="18,16">
+        <TextBlock Text="Journal 日志目录" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <DockPanel Margin="0,4,0,14">
+            <Button DockPanel.Dock="Right" Content="浏览…" Width="76" Margin="8,0,0,0"
+                    Click="OnBrowse"/>
+            <TextBox x:Name="DirectoryBox" TextWrapping="Wrap" VerticalContentAlignment="Center"
+                     ToolTip="游戏日志目录，默认位于 用户/Saved Games/Frontier Developments/Elite Dangerous"/>
+        </DockPanel>
+        <TextBlock Text="飞船单趟运力（吨）" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <TextBox x:Name="CapacityBox" Margin="0,4,0,14" Width="120" HorizontalAlignment="Left"/>
+        <CheckBox x:Name="FilterBuyCheck" Margin="0,0,0,18"
+                  Content="仅记录当前工程清单内的购买（减少无关数据）"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
+            <Button Content="保存" Width="76" Style="{StaticResource AccentButton}" IsDefault="True" Click="OnOk"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

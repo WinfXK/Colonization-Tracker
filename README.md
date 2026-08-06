@@ -1,0 +1,101 @@
+# Colonization Tracker — 《Elite: Dangerous》物流统计助手
+
+通过实时解析 E:D 游戏 Journal 日志，自动追踪殖民地建设工程的物流进度：买入自动入库存池、目标站卖出自动记账，三栏深色界面一目了然。
+
+## 快速开始
+
+```powershell
+# 在 src 目录下
+dotnet build -c Release
+
+# 运行主应用（WPF 窗口）
+dotnet run --project ColonizationTracker -c Release
+
+# 运行日志模拟器（无游戏时的调试工具）
+dotnet run --project ColonizationTracker.Simulator -c Release -- --scenario full
+```
+
+## 界面与功能
+
+| 区域 | 功能 |
+|---|---|
+| 顶栏 | 应用标题 + 日志监听状态灯（🟢 监听中 / 🔴 目录缺失或异常）；设置、导入/导出工程 |
+| 左栏 | 工程下拉（新建 / **右键编辑** / 删除；**右键可修改名称与截止日期**）+ 站点复选框列表（新增、导入清单、删除选中、**全选/清空**；**站点右键重命名/删除**） |
+| 中部 | 勾选站点的**合并材料表格**：序号 / 商品 / 需要 / 已购买 / 已提交 / 剩余提交 / 欠购 / 进度条 |
+| 右栏 | 看板：材料种类/总量/已完成/剩余；运力规划（单趟运量 + 剩余趟数，快捷修改）；时间管理（截止日期 + **✏️ 修改按钮**、剩余天数、每日趟数/吨数，**紧迫时红色告警**） |
+| 底部 | 事件日志条：实时显示停靠、买入、提交、忽略警告（可清空） |
+
+**手动修正**（应对爆船丢货、日志漏监听等意外）：
+
+- 双击表格「已购买」→ 直接修改全局库存池持仓
+- 双击表格「已提交」→ 弹窗按站点分行修正
+- 表格**右键菜单**：复制商品名 / 修改已购买 / 修改已提交
+- 所有手动修改即时写库，重启不丢
+
+**导入清单后自动勾选新建的站点**，无需手动勾选即可开始统计。
+
+## 无游戏环境下的演示流程
+
+1. **启动应用** → 顶栏状态灯变绿（默认监听 `%USERPROFILE%\Saved Games\Frontier Developments\Elite Dangerous`，不存在时红灯提示）。
+2. **新建工程**（如 `Kereb`，可设截止日期）→ **新增站点** `Kereb Prospect`（星系 `Kereb`）→ **勾选站点**。
+3. **导入清单**：选「导入清单」→ 打开日志目录下的 `需求清单模板.csv`（模拟器生成，含 19 种建站材料）→ 应用到选中站点 → 表格出现 19 行材料。
+4. **跑模拟器**（保持应用运行）：
+   ```powershell
+   dotnet run --project ColonizationTracker.Simulator -c Release
+   ```
+   实时观察：`MarketBuy` → 「已购买」递增；目标站 `MarketSell` → 「已提交」递增且「已购买」同步减少；非目标站卖出/清单外买入 → 事件日志出现 ⚠️ 警告。
+5. **验证轮转**：模拟器写入第二个日志文件（模拟游戏午夜轮转），记录不中断。
+6. **重启应用**：数值不翻倍（已读游标持久化于数据库）。
+7. **其他**：双击/右键单元格手动修正 → 重启保持；看板「修改截止日期」改期 → 剩余天数/告警即时刷新；导出 JSON → 删工程 → 导入恢复；运力改小 → 趟数变化。
+
+## 模拟器用法
+
+```
+ColonizationTracker.Simulator [--scenario full|catchup|loop] [--dir <路径>] [--speed <毫秒>] [--quiet]
+```
+
+- `full`（默认）：完整物流场景——目标站买入/提交、离开后非目标站卖出（应被忽略）、轮转文件续接、清单外商品过滤。
+- `catchup`：一次性生成多个历史文件，用于验证「首次启动只处理最新文件」。
+- `loop`：仅位置噪声（Docked/FSDJump），不产生数据变化，用于观察 UI 实时刷新。
+
+每次运行还会在日志目录生成 `需求清单模板.csv`（19 种典型建站材料，可直接导入应用）。
+
+## 设计要点
+
+- **数据层**：SQLite（`Microsoft.Data.Sqlite`），WAL 模式，单写者连接 + 读连接池；`MarketSell` 的「站点进度 +n」与「库存 -n」在同一事务内原子执行。
+- **日志监听**：`FileSystemWatcher` + 150ms 去抖；每个文件的已读偏移持久化到 `FileCursors` 表，应用重启从断点续读；断行缓冲；`FileShare.ReadWrite|Delete` 兼容游戏文件共享模式。
+- **严格匹配**：`MarketSell` 必须「当前停靠位置 ∈ 激活工程站点 ∧ 商品 ∈ 该站需求清单」才记账，否则警告并忽略；「已购买」过滤默认开启（仅记录激活工程清单内商品，设置中可关）。
+- **商品归一化**：ED 日志的 `Type` 为小写去空格（`cmmcomposite`），导入清单自动归一化匹配，杜绝数据错记。
+- **数据文件**：`colonization.db` 位于应用目录（便携），损坏时提示备份 `.corrupt` 后重建，绝不静默删库。
+
+## 单文件发布（便携版，免装 .NET）
+
+```powershell
+dotnet publish ColonizationTracker -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+```
+
+产物：`src\ColonizationTracker\bin\Release\net9.0-windows\win-x64\publish\ColonizationTracker.exe`（约 64MB 单文件，含 SQLite 原生库，解压即用）。
+
+> 注意：数据文件 `colonization.db` 跟随 exe 所在目录。开发版（bin 目录）与单文件版是**两份独立数据**，迁移可用「导出工程 → 导入工程」。
+
+## 项目结构
+
+```
+src/
+  ColonizationTracker/           WPF 主应用
+    Data/       DatabaseService（连接/迁移）、JournalEventStore（业务规则）、ProjectRepository（CRUD）
+    Journal/    JournalParser（JSONL 解析）、JournalWatcher（监听/轮转/游标）
+    Services/   AggregationService（聚合+看板）、ImportExportService（CSV/JSON）
+    ViewModels/ MainViewModel（MVVM）
+    Views/      主窗口 + 弹窗（新建/编辑工程/站点、设置、手动修正）
+    Themes/     Dark.xaml 深色主题（含右键菜单样式）
+  ColonizationTracker.Simulator/  日志模拟器（full/catchup/loop + 需求清单模板生成）
+  ColonizationTracker.Tests/      xunit：解析、业务规则、聚合、导入导出、监听集成、模拟器场景 E2E
+```
+
+## 测试
+
+```powershell
+dotnet test
+```

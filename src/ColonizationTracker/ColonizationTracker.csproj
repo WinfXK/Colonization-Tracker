@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>..\icon.ico</ApplicationIcon>
+    <AssemblyName>ColonizationTracker</AssemblyName>
+    <Product>Colonization Tracker</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 图标：以链接形式嵌入资源（供窗口图标使用），ApplicationIcon 同时用于 exe 图标 -->
+    <Resource Include="..\icon.ico" Link="Assets\icon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.10" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,19 @@
+# 构建输出
+bin/
+obj/
+
+# IDE
+.vs/
+*.user
+
+# 运行时数据（数据库跟随 exe 目录，不入库）
+*.db
+*.db-wal
+*.db-shm
+*.corrupt.*
+
+# 发布产物
+publish/
+
+# 日志
+*.log

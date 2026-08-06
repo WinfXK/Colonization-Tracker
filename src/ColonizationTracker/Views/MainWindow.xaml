@@ -1,0 +1,303 @@
+<Window x:Class="ColonizationTracker.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Colonization Tracker — 殖民地物流追踪"
+        Icon="pack://application:,,,/Assets/icon.ico"
+        Width="1380" Height="860" MinWidth="1080" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        WindowState="Maximized"
+        Background="{StaticResource BgBrush}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="170"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===== 顶栏 ===== -->
+        <Border Grid.Row="0" Background="{StaticResource PanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="14,0">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <TextBlock Text="🛰️  " FontSize="20" VerticalAlignment="Center"/>
+                    <TextBlock Text="Colonization Tracker" FontSize="17" FontWeight="Bold"
+                               VerticalAlignment="Center"/>
+                    <Ellipse Width="10" Height="10" Margin="18,0,6,0" VerticalAlignment="Center"
+                             Fill="{Binding StatusColor}"/>
+                    <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"
+                               Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="⚙️ 设置" Command="{Binding OpenSettingsCommand}"
+                            Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                    <Button Content="📥 导入工程" Command="{Binding ImportJsonCommand}"
+                            Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                    <Button Content="📤 导出工程" Command="{Binding ExportJsonCommand}"
+                            Style="{StaticResource SmallButton}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== 主体三栏 ===== -->
+        <Grid Grid.Row="1" Margin="10,10,10,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="320"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 左栏：工程与站点 -->
+            <Border Grid.Column="0" Background="{StaticResource PanelBrush}" CornerRadius="8"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="工程" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+                    <DockPanel Grid.Row="1" Margin="0,6,0,10">
+                        <Button DockPanel.Dock="Right" Content="＋" Width="34" Margin="6,0,0,0"
+                                ToolTip="新建工程" Command="{Binding NewProjectCommand}"/>
+                        <Button DockPanel.Dock="Right" Content="🗑" Width="34" Margin="6,0,0,0"
+                                ToolTip="删除当前工程" Command="{Binding DeleteProjectCommand}"
+                                Style="{StaticResource DangerButton}"/>
+                        <ComboBox x:Name="ProjectCombo" ItemsSource="{Binding Projects}"
+                                  SelectedItem="{Binding ActiveProject, Mode=TwoWay}"
+                                  DisplayMemberPath="Name" Height="30"
+                                  ToolTip="{Binding SelectedItem.Name, ElementName=ProjectCombo}">
+                            <ComboBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="编辑工程（名称 / 截止日期）…" Click="EditProjectMenu_Click"/>
+                                    <MenuItem Header="删除工程…" Click="DeleteProjectMenu_Click"/>
+                                </ContextMenu>
+                            </ComboBox.ContextMenu>
+                        </ComboBox>
+                    </DockPanel>
+
+                    <DockPanel Grid.Row="2">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="站点（勾选参与统计）"
+                                       Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="全选" Style="{StaticResource SmallButton}" Margin="0,0,4,0"
+                                        Command="{Binding SelectAllStationsCommand}" ToolTip="勾选全部站点"/>
+                                <Button Content="清空" Style="{StaticResource SmallButton}"
+                                        Command="{Binding ClearStationSelectionCommand}" ToolTip="取消全部勾选"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <ListBox x:Name="StationList" ItemsSource="{Binding Stations}"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListBox.Resources>
+                                <ContextMenu x:Key="StationCtxMenu">
+                                    <MenuItem Header="重命名站点…" Click="StationMenu_Rename"/>
+                                    <MenuItem Header="删除站点…" Click="StationMenu_Delete"/>
+                                </ContextMenu>
+                            </ListBox.Resources>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="ContextMenu" Value="{StaticResource StationCtxMenu}"/>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  VerticalAlignment="Center"/>
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding SubText}" FontSize="11"
+                                                       Foreground="{StaticResource TextDimBrush}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="＋ 站点" Command="{Binding AddStationCommand}"
+                                Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                        <Button Content="导入清单" Command="{Binding ImportCsvCommand}"
+                                Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                        <Button Content="删除选中" Command="{Binding DeleteSelectedStationsCommand}"
+                                Style="{StaticResource SmallButton}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 中部：聚合材料表格 -->
+            <Border Grid.Column="2" Background="{StaticResource PanelBrush}" CornerRadius="8"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Text="材料清单（勾选站点合并）" FontWeight="SemiBold" FontSize="14"/>
+                        <TextBlock DockPanel.Dock="Right" Text="双击「已购买 / 已提交」可手动修正"
+                                   Foreground="{StaticResource TextDimBrush}" FontSize="11"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DataGrid Grid.Row="1" Margin="0,8,0,0" ItemsSource="{Binding MaterialRows}"
+                              MouseDoubleClick="DataGrid_MouseDoubleClick">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="复制商品名" Click="GridMenu_CopyCommodity"/>
+                                <Separator/>
+                                <MenuItem Header="修改「已购买」…" Click="GridMenu_EditPurchased"/>
+                                <MenuItem Header="修改「已提交」…" Click="GridMenu_EditSubmitted"/>
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="36"/>
+                            <DataGridTextColumn Header="商品名称" Binding="{Binding DisplayName}"
+                                                Width="*" MinWidth="240"/>
+                            <DataGridTextColumn Header="需要" Binding="{Binding Required, StringFormat=N0}" Width="68"/>
+                            <DataGridTextColumn Header="已购买" Binding="{Binding Purchased, StringFormat=N0}" Width="68"/>
+                            <DataGridTextColumn Header="已提交" Binding="{Binding Submitted, StringFormat=N0}" Width="68"/>
+                            <DataGridTextColumn Header="剩余提交" Binding="{Binding Remaining, StringFormat=N0}" Width="72"/>
+                            <DataGridTextColumn Header="欠购" Binding="{Binding Shortfall, StringFormat=N0}" Width="64"/>
+                            <DataGridTemplateColumn Header="进度" Width="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <ProgressBar Width="100" Height="14" Minimum="0" Maximum="1"
+                                                         Value="{Binding Progress}" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center"
+                                                       FontSize="12" Foreground="{StaticResource TextDimBrush}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <!-- 右栏：看板 -->
+            <Border Grid.Column="4" Background="{StaticResource PanelBrush}" CornerRadius="8"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="12">
+                    <StackPanel>
+
+                        <TextBlock Text="材料清单概览" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,8"/>
+
+                        <Border Style="{StaticResource StatCard}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="材料种类" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock Text="材料总数量" Style="{StaticResource StatLabel}" Margin="0,10,0,0"/>
+                                    <TextBlock Text="已完成数量" Style="{StaticResource StatLabel}" Margin="0,10,0,0"/>
+                                    <TextBlock Text="剩余总数量" Style="{StaticResource StatLabel}" Margin="0,10,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                    <TextBlock Text="{Binding MaterialCountText}" Style="{StaticResource StatValue}"/>
+                                    <TextBlock Text="{Binding TotalRequiredText}" Style="{StaticResource StatValue}" Margin="0,4,0,0"/>
+                                    <TextBlock Text="{Binding TotalSubmittedText}" Style="{StaticResource StatValue}" Margin="0,4,0,0"/>
+                                    <TextBlock Text="{Binding TotalRemainingText}" Style="{StaticResource StatValue}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="运力规划" FontWeight="SemiBold" FontSize="14" Margin="0,4,0,8"/>
+                        <Border Style="{StaticResource StatCard}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding CapacityText}" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock Text="剩余搬运次数" Style="{StaticResource StatLabel}" Margin="0,12,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                    <Button Content="修改运力" Style="{StaticResource SmallButton}" Click="OnChangeCapacity"/>
+                                    <TextBlock Text="{Binding TripsRemainingText}" Style="{StaticResource StatValue}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="时间管理" FontWeight="SemiBold" FontSize="14" Margin="0,4,0,8"/>
+                        <Border Style="{StaticResource StatCard}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="声明日期（截止）" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock Text="剩余天数" Style="{StaticResource StatLabel}" Margin="0,10,0,0"/>
+                                    <TextBlock Text="预计每天搬运" Style="{StaticResource StatLabel}" Margin="0,10,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                    <Button Content="✏️ 修改截止日期" Style="{StaticResource SmallButton}"
+                                            Command="{Binding EditProjectCommand}"
+                                            CommandParameter="{Binding ActiveProject}"
+                                            ToolTip="修改工程截止日期（剩余天数随之更新）"
+                                            Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding DeadlineText}" Style="{StaticResource StatValue}" FontSize="18"/>
+                                    <TextBlock Text="{Binding DaysLeftText}" Style="{StaticResource StatValue}"
+                                               Foreground="{Binding DaysLeftColor}" FontSize="18"/>
+                                    <TextBlock Style="{StaticResource StatValue}" FontSize="16" Margin="0,4,0,0">
+                                        <Run Text="{Binding TripsPerDayText}"/><Run Text=" 趟 · "/><Run Text="{Binding TonsPerDayText}"/><Run Text=" 吨"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource StatCard}" BorderBrush="#2A2F38">
+                            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource TextDimBrush}">
+                                提示：右侧数字基于勾选站点聚合。
+                                当剩余天数 ≤ 7 天或每日吨数超 500 时，剩余天数会变红告警。
+                            </TextBlock>
+                        </Border>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- ===== 底部：事件日志 ===== -->
+        <Border Grid.Row="2" Background="{StaticResource PanelBrush}" Margin="10,8,10,10"
+                CornerRadius="8" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <Grid Margin="12,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel>
+                    <TextBlock Text="事件日志" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+                    <Button DockPanel.Dock="Right" Content="清空" Style="{StaticResource SmallButton}"
+                            Command="{Binding ClearLogCommand}" ToolTip="清空事件日志"/>
+                </DockPanel>
+                <ListBox x:Name="EventLogList" Grid.Row="1" Margin="0,6,0,0"
+                         ItemsSource="{Binding EventLog}" IsHitTestVisible="False">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Background="Transparent">
+                                            <ContentPresenter/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

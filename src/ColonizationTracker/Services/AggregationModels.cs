@@ -1,0 +1,26 @@
+namespace ColonizationTracker.Services;
+
+/// <summary>中部表格的一行：勾选站点的合并材料数据（不可变，刷新时整体替换）。</summary>
+public sealed record MaterialRow(
+    int Index,
+    string Commodity,        // 归一化 key
+    string DisplayName,
+    long Required,           // 选中站点需求总和
+    long Purchased,          // 全局库存池持仓
+    long Submitted,          // 选中站点已提交总和
+    long Remaining,          // Required - Submitted（剩余提交）
+    long Shortfall,          // max(0, Required - Purchased)（欠购）
+    double Progress,         // 0..1
+    string ProgressText);    // 如 "35%"
+
+/// <summary>右侧看板统计数据。</summary>
+public sealed record DashboardData(
+    int MaterialCount,
+    long TotalRequired,
+    long TotalSubmitted,
+    long TotalRemaining,
+    long TripsRemaining,     // ceil(剩余/运力)；运力<=0 或无需搬运时为 -1
+    int? DaysLeft,           // 截止日期-今天；无截止日期为 null
+    long TripsPerDay,        // ceil(趟数/天数)；DaysLeft<=0 为 -1
+    long TonsPerDay,         // ceil(吨数/天数)；DaysLeft<=0 为 -1
+    bool IsUrgent);          // 时间紧张或每日运量超阈值 → 红色告警

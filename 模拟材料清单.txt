@@ -1,0 +1,20 @@
+        商品	需要
+        Steel	19,436
+        CMM Composite	14,241
+        Aluminium	12,555
+        Titanium	11,660
+        Liquid oxygen	4,976
+        Water	2,209
+        Ceramic Composites	1,327
+        Polymers	1,166
+        Insulating Membrane	824
+        Copper	764
+        Superconductors	342
+        Food Cartridges	242
+        Semiconductors	221
+        Computer Components	205
+        Fruit and Vegetables	145
+        Water Purifiers	105
+        Power Generators	65
+        Medical Diagnostic Equipment	25
+        Non-Lethal Weapons	25
