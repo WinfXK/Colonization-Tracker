@@ -21,7 +21,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 真实抓取回放 fixture（零网络测试）：探针缓存整体拷贝，见 InaraLiveFixtureTests -->
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ColonizationTracker\ColonizationTracker.csproj" />
+    <ProjectReference Include="..\ColonizationTracker.Materials\ColonizationTracker.Materials.csproj" />
     <ProjectReference Include="..\ColonizationTracker.Simulator\ColonizationTracker.Simulator.csproj" />
   </ItemGroup>
 
