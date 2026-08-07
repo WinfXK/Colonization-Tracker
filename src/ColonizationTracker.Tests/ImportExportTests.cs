@@ -173,6 +173,30 @@ public class ImportExportTests
     }
 
     [Fact]
+    public void Json_RoundTrip_PreservesAliasAndDescription()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P1", "QZT-05Q", "Sys1");
+        var repo = new ProjectRepository(t.Db);
+        var sid = repo.GetStations(pid)[0].Id;
+        var station = repo.GetStations(pid)[0];
+        station.Alias = "主站";
+        station.Description = "5 A";
+        repo.UpdateStation(station);
+        _ = sid;
+
+        var json = ImportExportService.ExportJson(t.Db);
+
+        using var t2 = TestDb.Create();
+        ImportExportService.ImportJson(t2.Db, json);
+        var imported = new ProjectRepository(t2.Db).GetStations(
+            new ProjectRepository(t2.Db).GetProjects()[0].Id)[0];
+
+        Assert.Equal("主站", imported.Alias);
+        Assert.Equal("5 A", imported.Description);
+    }
+
+    [Fact]
     public void Json_Import_OverwritesRequired_KeepsMaxSubmitted()
     {
         using var t = TestDb.Create();

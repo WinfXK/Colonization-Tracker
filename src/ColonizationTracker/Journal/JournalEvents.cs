@@ -10,7 +10,12 @@ public enum JournalEventKind
     FSDJump,
     MarketBuy,
     MarketSell,
+    /// <summary>殖民地建设贡献（殖民船菜单提交材料）。</summary>
+    ColonisationContribution,
 }
+
+/// <summary>ColonisationContribution 中的单项贡献（一次可贡献多种材料）。</summary>
+public sealed record Contribution(string CommodityKey, string DisplayName, long Amount);
 
 /// <summary>从一条 Journal JSON 行解析出的业务事件。</summary>
 public sealed class ParsedJournalEvent
@@ -34,4 +39,7 @@ public sealed class ParsedJournalEvent
 
     /// <summary>交易数量（Count），非交易事件为 0。</summary>
     public long Count { get; init; }
+
+    /// <summary>ColonisationContribution 的贡献列表，非贡献事件为 null。</summary>
+    public List<Contribution>? Contributions { get; init; }
 }

@@ -58,6 +58,7 @@ public sealed class AggregationService
                 DisplayName: display,
                 Required: required,
                 Purchased: purchased,
+                PurchasedDisplay: Math.Max(purchased, submitted), // 净归零/透支时并入提交量
                 Submitted: submitted,
                 Remaining: remaining,
                 Shortfall: shortfall,
@@ -109,6 +110,20 @@ public sealed class AggregationService
 
         var urgent = (daysLeft is not null && daysLeft <= 7) || tonsPerDay > 500;
 
+        // 今日已提交（按本地日期）
+        long todaySubmitted = 0;
+        using (var conn2 = _db.OpenReader())
+        using (var cmd2 = conn2.CreateCommand())
+        {
+            cmd2.CommandText = "SELECT Amount FROM DailySubmissions WHERE Date=@d;";
+            cmd2.Parameters.AddWithValue("@d", _now().ToString("yyyy-MM-dd"));
+            todaySubmitted = (cmd2.ExecuteScalar() as long?) ?? 0;
+        }
+
+        var totalProgress = totalRequired > 0
+            ? Math.Clamp((double)totalSubmitted / totalRequired * 100.0, 0, 100)
+            : 0.0;
+
         return new DashboardData(
             MaterialCount: rows.Count,
             TotalRequired: totalRequired,
@@ -118,6 +133,8 @@ public sealed class AggregationService
             DaysLeft: daysLeft,
             TripsPerDay: tripsPerDay,
             TonsPerDay: tonsPerDay,
+            TodaySubmitted: todaySubmitted,
+            TotalProgress: totalProgress,
             IsUrgent: urgent);
     }
 

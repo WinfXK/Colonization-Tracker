@@ -6,7 +6,22 @@ namespace ColonizationTracker.Views.Dialogs;
 /// <summary>双击"已提交"单元格：按站点列出该商品各行，分别修正提交量。</summary>
 public partial class EditSubmittedDialog : Window
 {
-    public sealed record StationLine(StationDemand Demand, string StationLabel, string DemandLabel, string ValueText);
+    /// <summary>必须为可变类：TextBox 编辑通过 TwoWay 绑定写回 ValueText，OnOk 读取新值。</summary>
+    public sealed class StationLine
+    {
+        public StationLine(StationDemand demand, string stationLabel, string demandLabel, string valueText)
+        {
+            Demand = demand;
+            StationLabel = stationLabel;
+            DemandLabel = demandLabel;
+            ValueText = valueText;
+        }
+
+        public StationDemand Demand { get; }
+        public string StationLabel { get; }
+        public string DemandLabel { get; }
+        public string ValueText { get; set; }
+    }
 
     private readonly List<StationLine> _lines;
 

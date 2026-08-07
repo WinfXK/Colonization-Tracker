@@ -24,8 +24,12 @@ public sealed class StationVm : ObservableObject
     }
 
     public Station Station { get; }
-    public string Name => Station.Name;
-    public string SubText => Station.SystemName;
+    /// <summary>显示名：别名优先，无别名用真实站名（日志匹配始终用真实站名）。</summary>
+    public string Name => Station.DisplayName;
+    /// <summary>副文本：星系 · 位置描述（如 "Kereb · 5 A"）。</summary>
+    public string SubText => Station.Description is { Length: > 0 } d
+        ? $"{Station.SystemName} · {d}"
+        : Station.SystemName;
 
     public bool IsSelected
     {
@@ -115,6 +119,21 @@ public sealed class MainViewModel : ObservableObject
     private string _daysLeftText = "--";
     public string DaysLeftText { get => _daysLeftText; set => SetField(ref _daysLeftText, value); }
 
+    private string _todayTaskText = "--";
+    public string TodayTaskText { get => _todayTaskText; set => SetField(ref _todayTaskText, value); }
+
+    private Brush _todayTaskColor = Brushes.Gray;
+    public Brush TodayTaskColor { get => _todayTaskColor; set => SetField(ref _todayTaskColor, value); }
+
+    private string _todayGoalText = "";
+    public string TodayGoalText { get => _todayGoalText; set => SetField(ref _todayGoalText, value); }
+
+    private string _totalProgressText = "0.00";
+    public string TotalProgressText { get => _totalProgressText; set => SetField(ref _totalProgressText, value); }
+
+    private Brush _totalProgressColor = Brushes.Gray;
+    public Brush TotalProgressColor { get => _totalProgressColor; set => SetField(ref _totalProgressColor, value); }
+
     private Brush _daysLeftColor = Brushes.Gray;
     public Brush DaysLeftColor { get => _daysLeftColor; set => SetField(ref _daysLeftColor, value); }
 
@@ -140,6 +159,8 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand EditPurchasedCommand { get; }
     public RelayCommand EditSubmittedCommand { get; }
     public RelayCommand CopyCommodityCommand { get; }
+    public RelayCommand AddRecordCommand { get; }
+    public RelayCommand InaraFetchCommand { get; }
     public RelayCommand ClearLogCommand { get; }
 
     public MainViewModel(DatabaseService db, JournalEventStore store)
@@ -177,6 +198,8 @@ public sealed class MainViewModel : ObservableObject
             if (p is MaterialRow row)
                 System.Windows.Clipboard.SetText(row.DisplayName);
         });
+        AddRecordCommand = new RelayCommand(_ => AddRecord(), _ => ActiveProject != null);
+        InaraFetchCommand = new RelayCommand(_ => OpenInaraFetch());
         ClearLogCommand = new RelayCommand(_ => EventLog.Clear());
         SetCapacityCommand = new RelayCommand(p =>
         {
@@ -271,7 +294,10 @@ public sealed class MainViewModel : ObservableObject
         if (active is null && Projects.Count > 0) active = Projects[0];
         _activeProject = active;
         OnPropertyChanged(nameof(ActiveProject));
-        if (active is null) _db.SetActiveProjectId(0);
+        // 自动选中（首次启动未显式切换）也落库，否则 Settings.activeProjectId 为 NULL，
+        // 事件层（JournalEventStore）读库判为 0 → 所有买入/提交被当作「未激活工程」忽略
+        if (active is not null) _db.SetActiveProjectId(active.Id);
+        else _db.SetActiveProjectId(0);
         LoadStations();
         RefreshData();
     }
@@ -322,6 +348,52 @@ public sealed class MainViewModel : ObservableObject
             DaysLeftText = $"{d.DaysLeft} 天";
             DaysLeftColor = d.IsUrgent ? Brushes.OrangeRed : Brushes.Gainsboro;
         }
+
+        // 今日任务：今日已运 vs 每日目标——欠运黄色、达标/超额绿色
+        TodayTaskText = $"{d.TodaySubmitted:N0} 吨";
+        if (d.TonsPerDay > 0)
+        {
+            TodayGoalText = $"每日目标 {d.TonsPerDay:N0} 吨";
+            TodayTaskColor = d.TodaySubmitted >= d.TonsPerDay
+                ? Brushes.MediumSeaGreen
+                : Brushes.Gold;
+        }
+        else if (d.TotalRemaining > 0)
+        {
+            TodayGoalText = "未设定每日目标（无截止日期）";
+            TodayTaskColor = d.TodaySubmitted > 0 ? Brushes.MediumSeaGreen : Brushes.Gray;
+        }
+        else
+        {
+            TodayGoalText = "已全部完成";
+            TodayTaskColor = d.TodaySubmitted > 0 ? Brushes.MediumSeaGreen : Brushes.Gray;
+        }
+
+        // 总进度：固定两位小数，颜色 0→100 红→黄→绿渐变
+        TotalProgressText = d.TotalProgress.ToString("F2");
+        TotalProgressColor = ProgressBrush(d.TotalProgress);
+    }
+
+    /// <summary>进度 0..100 颜色渐变：红 #E5484D → 黄 #FFB020 → 绿 #4CAF50（与主题色一致）。</summary>
+    private static Brush ProgressBrush(double progress)
+    {
+        var t = Math.Clamp(progress, 0, 100) / 100;
+        double r, g, b;
+        if (t < 0.5)
+        {
+            var k = t * 2;
+            r = 229 + (255 - 229) * k;
+            g = 72 + (176 - 72) * k;
+            b = 77 + (32 - 77) * k;
+        }
+        else
+        {
+            var k = (t - 0.5) * 2;
+            r = 255 + (76 - 255) * k;
+            g = 176 + (175 - 176) * k;
+            b = 32 + (80 - 32) * k;
+        }
+        return new SolidColorBrush(Color.FromRgb((byte)r, (byte)g, (byte)b));
     }
 
     // ---------- 工程操作 ----------
@@ -379,8 +451,10 @@ public sealed class MainViewModel : ObservableObject
             !string.IsNullOrWhiteSpace(dialog.StationName) &&
             !string.IsNullOrWhiteSpace(dialog.SystemName))
         {
-            _repo.AddStation(ActiveProject.Id, dialog.StationName.Trim(), dialog.SystemName.Trim());
-            AppendLog($"✅ 新增站点: {dialog.SystemName}/{dialog.StationName}");
+            _repo.AddStation(ActiveProject.Id, dialog.StationName.Trim(), dialog.SystemName.Trim(),
+                dialog.Alias, dialog.Description);
+            AppendLog($"✅ 新增站点: {dialog.SystemName}/{dialog.StationName}" +
+                      (dialog.Alias is null ? "" : $"（别名 {dialog.Alias}）"));
             LoadStations();
             RefreshData();
         }
@@ -413,8 +487,11 @@ public sealed class MainViewModel : ObservableObject
 
         vm.Station.Name = dialog.StationName;
         vm.Station.SystemName = dialog.SystemName;
+        vm.Station.Alias = dialog.Alias;
+        vm.Station.Description = dialog.Description;
         _repo.UpdateStation(vm.Station);
-        AppendLog($"✏️ 站点已更新: {dialog.SystemName}/{dialog.StationName}");
+        AppendLog($"✏️ 站点已更新: {dialog.SystemName}/{dialog.StationName}" +
+                  (dialog.Alias is null ? "" : $"（别名 {dialog.Alias}）"));
         LoadStations();
         RefreshData();
     }
@@ -481,6 +558,50 @@ public sealed class MainViewModel : ObservableObject
 
         RefreshData();
         AppendLog($"✏️ 手动修正「{row.DisplayName}」各站已提交数量");
+    }
+
+    /// <summary>添加记录（补记提交）：选站点/材料/数量（趟数 × 运力 或 总数），追加而非覆写。</summary>
+    private void AddRecord()
+    {
+        if (ActiveProject is null) return;
+        var stations = _repo.GetStations(ActiveProject.Id);
+        if (stations.Count == 0)
+        {
+            AppendLog("⚠️ 当前工程没有站点，无法添加记录");
+            return;
+        }
+
+        var dialog = new AddRecordDialog(stations, _settings.CargoCapacity, _repo.GetDemands)
+        {
+            Owner = System.Windows.Application.Current.MainWindow,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        _repo.RecordSubmission(dialog.StationId, dialog.CommodityKey, dialog.DisplayName, dialog.Amount);
+        RefreshData();
+        AppendLog($"➕ 添加记录: {dialog.DisplayName} ×{dialog.Amount:N0} → {dialog.StationName}（已提交追加、库存扣减）");
+    }
+
+    /// <summary>
+    /// Inara 抓取对话框：多行来源（CMDR 主页 / 星系主页 / 站点主页），
+    /// 按星系自动创建工程（同名合并）。对话框完成导入后统一刷新并勾选新建站点。
+    /// </summary>
+    private void OpenInaraFetch()
+    {
+        var dialog = new InaraFetchDialog(_db)
+        {
+            Owner = System.Windows.Application.Current.MainWindow,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        LoadStations();
+        foreach (var id in dialog.NewStationIds)
+        {
+            var svm = Stations.FirstOrDefault(s => s.Station.Id == id);
+            if (svm is not null && !svm.IsSelected) svm.IsSelected = true;
+        }
+        RefreshData();
+        if (!string.IsNullOrEmpty(dialog.ImportSummary)) AppendLog(dialog.ImportSummary);
     }
 
     // ---------- 导入导出 ----------

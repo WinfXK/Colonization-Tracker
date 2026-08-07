@@ -1,0 +1,54 @@
+<Window x:Class="ColonizationTracker.Views.Dialogs.InaraFetchDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="🌐 Inara 抓取（殖民地建材清单）" Width="780" Height="640"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource BgBrush}" Closing="OnClosing">
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource TextDimBrush}" FontSize="12"
+                   TextWrapping="Wrap" Margin="0,0,0,10">
+            每行粘贴一个 Inara 链接，支持三类来源（可混合）：
+            CMDR 主页（拉取该人全部殖民工程）/ 星系主页（单星系）/ 站点主页或 Depot（单站）。
+            抓取间隔约 1.5~3 秒（避免触发 Inara 限流），页面缓存 20 分钟；
+            单站解析失败会跳过并保存原始页到 %TEMP%\inara_debug\ 供校准。
+        </TextBlock>
+
+        <TextBox x:Name="InputBox" DockPanel.Dock="Top" Height="76" AcceptsReturn="True"
+                 VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                 ToolTip="每行一个 Inara 链接（cmdr / starsystem / station / station-depot）"/>
+
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,10">
+            <Button x:Name="FetchButton" Content="▶ 开始抓取" Style="{StaticResource AccentButton}"
+                    Width="96" Click="OnStartFetch"/>
+            <Button x:Name="CancelButton" Content="取消" Style="{StaticResource SmallButton}"
+                    Width="64" Margin="8,0,0,0" IsEnabled="False" Click="OnCancelFetch"/>
+        </StackPanel>
+
+        <TextBlock DockPanel.Dock="Top" Text="抓取日志" Style="{StaticResource StatLabel}" Margin="0,0,0,4"/>
+        <ListBox x:Name="LogList" DockPanel.Dock="Top" Height="132" Margin="0,0,0,10"
+                 Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+
+        <TextBlock DockPanel.Dock="Top" Text="抓取结果预览" Style="{StaticResource StatLabel}" Margin="0,0,0,4"/>
+        <DataGrid x:Name="PreviewGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                  HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="星系" Binding="{Binding System}" Width="*" MinWidth="150"/>
+                <DataGridTextColumn Header="站点" Binding="{Binding Station}" Width="*" MinWidth="150"/>
+                <DataGridTextColumn Header="总进度" Binding="{Binding Progress}" Width="80"/>
+                <DataGridTextColumn Header="材料" Binding="{Binding Materials}" Width="60"/>
+                <DataGridTextColumn Header="距离" Binding="{Binding Distance}" Width="80"/>
+                <DataGridTextColumn Header="停机坪" Binding="{Binding Pad}" Width="70"/>
+                <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="70"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button x:Name="ExportButton" Content="导出 JSON…" Style="{StaticResource SmallButton}"
+                    Width="96" Margin="0,0,8,0" IsEnabled="False" Click="OnExportJson"/>
+            <Button x:Name="ImportButton" Content="导入数据库（自动建工程）…" Style="{StaticResource AccentButton}"
+                    Width="180" Margin="0,0,8,0" IsEnabled="False" Click="OnImport"/>
+            <Button Content="关闭" Width="76" IsCancel="True"/>
+        </StackPanel>
+    </DockPanel>
+</Window>

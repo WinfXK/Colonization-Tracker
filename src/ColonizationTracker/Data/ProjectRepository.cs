@@ -87,7 +87,7 @@ public sealed class ProjectRepository
         using var conn = _db.OpenReader();
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
-            "SELECT Id, ProjectId, Name, SystemName, IsSelected FROM Stations " +
+            "SELECT Id, ProjectId, Name, SystemName, IsSelected, Alias, Description FROM Stations " +
             "WHERE ProjectId=@p ORDER BY Name;";
         cmd.Parameters.AddWithValue("@p", projectId);
         using var r = cmd.ExecuteReader();
@@ -100,21 +100,26 @@ public sealed class ProjectRepository
                 Name = r.GetString(2),
                 SystemName = r.GetString(3),
                 IsSelected = r.GetInt64(4) != 0,
+                Alias = r.IsDBNull(5) ? null : r.GetString(5),
+                Description = r.IsDBNull(6) ? null : r.GetString(6),
             });
         return list;
     }
 
-    public long AddStation(long projectId, string name, string systemName)
+    public long AddStation(long projectId, string name, string systemName,
+        string? alias = null, string? description = null)
     {
         return _db.WithWriter(conn =>
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "INSERT INTO Stations(ProjectId, Name, SystemName, IsSelected) VALUES(@p, @n, @s, 0); " +
-                "SELECT last_insert_rowid();";
+                "INSERT INTO Stations(ProjectId, Name, SystemName, IsSelected, Alias, Description) " +
+                "VALUES(@p, @n, @s, 0, @a, @d); SELECT last_insert_rowid();";
             cmd.Parameters.AddWithValue("@p", projectId);
             cmd.Parameters.AddWithValue("@n", name);
             cmd.Parameters.AddWithValue("@s", systemName);
+            cmd.Parameters.AddWithValue("@a", (object?)alias ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@d", (object?)description ?? DBNull.Value);
             return (long)(cmd.ExecuteScalar() ?? 0L);
         });
     }
@@ -134,15 +139,18 @@ public sealed class ProjectRepository
         });
     }
 
-    /// <summary>重命名站点（站名 + 星系）。</summary>
+    /// <summary>更新站点（真实站名 + 星系 + 别名 + 描述）。</summary>
     public void UpdateStation(Station s)
     {
         _db.WithWriter(conn =>
         {
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE Stations SET Name=@n, SystemName=@s WHERE Id=@id;";
+            cmd.CommandText =
+                "UPDATE Stations SET Name=@n, SystemName=@s, Alias=@a, Description=@d WHERE Id=@id;";
             cmd.Parameters.AddWithValue("@n", s.Name);
             cmd.Parameters.AddWithValue("@s", s.SystemName);
+            cmd.Parameters.AddWithValue("@a", (object?)s.Alias ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@d", (object?)s.Description ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@id", s.Id);
             cmd.ExecuteNonQuery();
             return 0;
@@ -203,6 +211,46 @@ public sealed class ProjectRepository
             cmd.Parameters.AddWithValue("@d", displayName);
             cmd.Parameters.AddWithValue("@r", required);
             cmd.ExecuteNonQuery();
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// 补记一次提交（添加记录）：站点已提交 +amount、库存池 -amount（不足自动透支为负）、
+    /// 每日提交量 +amount。与日志事件记账同语义（JournalEventStore.SubmitCommodity），
+    /// 事务内原子执行。
+    /// </summary>
+    public void RecordSubmission(long stationId, string commodity, string displayName, long amount,
+        DateTime? date = null)
+    {
+        if (amount <= 0) return;
+        var day = (date ?? DateTime.Today).ToString("yyyy-MM-dd");
+        _db.InTransaction(txn =>
+        {
+            using var updDemand = txn.Connection!.CreateCommand();
+            updDemand.CommandText =
+                "UPDATE StationDemands SET Submitted = Submitted + @n WHERE StationId=@sid AND Commodity=@c;";
+            updDemand.Parameters.AddWithValue("@n", amount);
+            updDemand.Parameters.AddWithValue("@sid", stationId);
+            updDemand.Parameters.AddWithValue("@c", commodity);
+            updDemand.ExecuteNonQuery();
+
+            using var updStock = txn.Connection!.CreateCommand();
+            updStock.CommandText =
+                "INSERT INTO StockItems(Commodity, DisplayName, Quantity) VALUES(@c, @d, -@n) " +
+                "ON CONFLICT(Commodity) DO UPDATE SET Quantity = Quantity - @n, DisplayName = @d;";
+            updStock.Parameters.AddWithValue("@n", amount);
+            updStock.Parameters.AddWithValue("@c", commodity);
+            updStock.Parameters.AddWithValue("@d", displayName);
+            updStock.ExecuteNonQuery();
+
+            using var updDaily = txn.Connection!.CreateCommand();
+            updDaily.CommandText =
+                "INSERT INTO DailySubmissions(Date, Amount) VALUES(@d, @n) " +
+                "ON CONFLICT(Date) DO UPDATE SET Amount = Amount + @n;";
+            updDaily.Parameters.AddWithValue("@d", day);
+            updDaily.Parameters.AddWithValue("@n", amount);
+            updDaily.ExecuteNonQuery();
             return 0;
         });
     }

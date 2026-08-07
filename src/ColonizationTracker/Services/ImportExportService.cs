@@ -194,7 +194,8 @@ public static class ImportExportService
     // ---------- JSON 导出/导入 ----------
 
     private sealed record JsonDemand(string Commodity, string DisplayName, long Required, long Submitted);
-    private sealed record JsonStation(string Name, string System, List<JsonDemand> Demands);
+    private sealed record JsonStation(string Name, string System, string? Alias, string? Description,
+        List<JsonDemand> Demands);
     private sealed record JsonProject(string Name, string? Deadline, List<JsonStation> Stations);
     private sealed record JsonDocument(int Version, List<JsonProject> Projects);
 
@@ -205,7 +206,7 @@ public static class ImportExportService
         var projects = repo.GetProjects().Select(p =>
         {
             var stations = repo.GetStations(p.Id).Select(s =>
-                new JsonStation(s.Name, s.SystemName,
+                new JsonStation(s.Name, s.SystemName, s.Alias, s.Description,
                     repo.GetDemands(s.Id).Select(d =>
                         new JsonDemand(d.Commodity, d.DisplayName, d.Required, d.Submitted)).ToList()))
                 .ToList();
@@ -251,8 +252,17 @@ public static class ImportExportService
                     string.Equals(x.SystemName, js.System, StringComparison.OrdinalIgnoreCase));
                 if (station is null)
                 {
-                    station = new Station { Id = repo.AddStation(project.Id, js.Name, js.System) };
+                    station = new Station
+                    {
+                        Id = repo.AddStation(project.Id, js.Name, js.System, js.Alias, js.Description),
+                    };
                     sCount++;
+                }
+                else if (js.Alias != station.Alias || js.Description != station.Description)
+                {
+                    station.Alias = js.Alias;
+                    station.Description = js.Description;
+                    repo.UpdateStation(station);
                 }
 
                 foreach (var jd in js.Demands ?? [])

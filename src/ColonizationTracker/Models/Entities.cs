@@ -16,12 +16,20 @@ public sealed class Station
 {
     public long Id { get; set; }
     public long ProjectId { get; set; }
+    /// <summary>真实站名：日志匹配键（StationName 精确匹配），不可省略。</summary>
     public string Name { get; set; } = "";
     public string SystemName { get; set; } = "";
+    /// <summary>显示别名（可选）：长站名记不住时用短名显示，日志匹配仍用 Name。</summary>
+    public string? Alias { get; set; }
+    /// <summary>位置描述（可选）：如 "5 A" = 第五行星的第一颗卫星。</summary>
+    public string? Description { get; set; }
     /// <summary>UI 勾选状态：是否参与当前统计聚合。</summary>
     public bool IsSelected { get; set; }
 
-    public override string ToString() => Name; // 兜底显示
+    /// <summary>显示名：别名优先，无别名用真实站名。</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Name : Alias!;
+
+    public override string ToString() => DisplayName; // 兜底显示
 }
 
 /// <summary>站点需求清单：某站点对某商品的建站材料需求与交付进度。</summary>

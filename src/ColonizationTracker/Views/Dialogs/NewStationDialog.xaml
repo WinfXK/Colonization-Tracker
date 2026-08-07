@@ -4,10 +4,14 @@
         Title="新增站点" Width="340" SizeToContent="Height" WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize" ShowInTaskbar="False">
     <StackPanel Margin="18,16">
-        <TextBlock Text="站点名称" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <TextBlock Text="站点名称（真实站名，用于日志匹配）" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
         <TextBox x:Name="StationNameBox" Margin="0,4,0,12"/>
         <TextBlock Text="所在星系" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
-        <TextBox x:Name="SystemNameBox" Margin="0,4,0,16"/>
+        <TextBox x:Name="SystemNameBox" Margin="0,4,0,12"/>
+        <TextBlock Text="别名（可选，长站名记不住时的显示名）" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <TextBox x:Name="AliasBox" Margin="0,4,0,12"/>
+        <TextBlock Text="描述（可选，如位置「5 A」＝第五行星第一卫星）" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <TextBox x:Name="DescriptionBox" Margin="0,4,0,16"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
             <Button x:Name="OkButton" Content="创建" Width="76" Style="{StaticResource AccentButton}"

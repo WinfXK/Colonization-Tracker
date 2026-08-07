@@ -90,6 +90,58 @@ public class JournalParserTests
     }
 
     [Fact]
+    public void Docked_ColonisationShip_StripsNamePrefix()
+    {
+        // 殖民船站名带 "$EXT_PANEL_ColonisationShip; " 前缀，剥离后与用户录入的站点名匹配
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-06T10:00:00Z","event":"Docked","StationName":"$EXT_PANEL_ColonisationShip; Conti Depot","StarSystem":"Col 359 Sector MR-V d2-97"}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal(JournalEventKind.Docked, ev!.Kind);
+        Assert.Equal("Conti Depot", ev.StationName);
+        Assert.Equal("Col 359 Sector MR-V d2-97", ev.StarSystem);
+    }
+
+    [Fact]
+    public void Docked_NormalStation_KeepsName()
+    {
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-06T10:00:00Z","event":"Docked","StationName":"Kereb Prospect","StarSystem":"Kereb"}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal("Kereb Prospect", ev!.StationName);
+    }
+
+    [Fact]
+    public void ColonisationContribution_ExtractsContributions()
+    {
+        // Name 为 "$Steel_name;" 本地化 key → 提取内部名 "Steel" → 归一化 key "steel"
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-06T09:51:50Z","event":"ColonisationContribution","MarketID":3966198274,"Contributions":[{"Name":"$Steel_name;","Name_Localised":"Steel","Amount":1168},{"Name":"$Titanium_name;","Name_Localised":"Titanium","Amount":200}]}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal(JournalEventKind.ColonisationContribution, ev!.Kind);
+        Assert.NotNull(ev.Contributions);
+        Assert.Equal(2, ev.Contributions.Count);
+        Assert.Equal("steel", ev.Contributions[0].CommodityKey);
+        Assert.Equal("Steel", ev.Contributions[0].DisplayName);
+        Assert.Equal(1168, ev.Contributions[0].Amount);
+        Assert.Equal("titanium", ev.Contributions[1].CommodityKey);
+        Assert.Equal(200, ev.Contributions[1].Amount);
+    }
+
+    [Fact]
+    public void ColonisationContribution_WithoutLocalised_FallsBackToInternalName()
+    {
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-06T09:51:50Z","event":"ColonisationContribution","Contributions":[{"Name":"$Steel_name;","Amount":50}]}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal("steel", ev!.Contributions![0].CommodityKey);
+        Assert.Equal("Steel", ev.Contributions[0].DisplayName); // 首字母大写回退
+    }
+
+    [Fact]
     public void Location_WithoutStation_IsLocationKind()
     {
         var ev = JournalParser.TryParseLine(

@@ -112,6 +112,17 @@ public sealed class DatabaseService : IDisposable
             Name TEXT PRIMARY KEY,
             Offset INTEGER NOT NULL);
         """,
+        // v3: 站点别名（显示用，日志匹配仍用 Name）与位置描述
+        """
+        ALTER TABLE Stations ADD COLUMN Alias TEXT;
+        ALTER TABLE Stations ADD COLUMN Description TEXT;
+        """,
+        // v4: 每日提交量（今日任务：按本地日期累加提交吨数）
+        """
+        CREATE TABLE DailySubmissions(
+            Date TEXT PRIMARY KEY,
+            Amount INTEGER NOT NULL DEFAULT 0);
+        """,
     };
 
     /// <summary>创建仅供本次读取使用的连接，调用方必须 Dispose。</summary>

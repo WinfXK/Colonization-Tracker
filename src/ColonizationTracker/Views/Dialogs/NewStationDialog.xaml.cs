@@ -15,12 +15,16 @@ public partial class NewStationDialog : Window
             OkButton.Content = "保存";
             StationNameBox.Text = existing.Name;
             SystemNameBox.Text = existing.SystemName;
+            AliasBox.Text = existing.Alias;
+            DescriptionBox.Text = existing.Description;
         }
         Loaded += (_, _) => StationNameBox.Focus();
     }
 
     public string StationName => StationNameBox.Text.Trim();
     public string SystemName => SystemNameBox.Text.Trim();
+    public string? Alias => string.IsNullOrWhiteSpace(AliasBox.Text) ? null : AliasBox.Text.Trim();
+    public string? Description => string.IsNullOrWhiteSpace(DescriptionBox.Text) ? null : DescriptionBox.Text.Trim();
 
     private void OnOk(object sender, RoutedEventArgs e)
     {

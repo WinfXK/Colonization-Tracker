@@ -1,5 +1,6 @@
 using ColonizationTracker.Data;
 using ColonizationTracker.Journal;
+using ColonizationTracker.Services;
 
 namespace ColonizationTracker.Tests;
 
@@ -269,5 +270,125 @@ public class JournalEventStoreTests
 
         Assert.Equal(150, t.GetSubmitted(1, "steel"));
         Assert.Equal(350, t.GetStock("steel"));
+    }
+
+    // ---------- 殖民地贡献（ColonisationContribution） ----------
+
+    private static ParsedJournalEvent Contribute(params Contribution[] contributions) =>
+        new()
+        {
+            Kind = JournalEventKind.ColonisationContribution,
+            EventName = "ColonisationContribution",
+            Contributions = [.. contributions],
+        };
+
+    [Fact]
+    public void Contribution_AtTargetStation_RecordsSubmittedAndDeductsStock()
+    {
+        // 用户场景：停靠殖民船贡献 1168 Steel
+        using var t = TestDb.Create();
+        t.CreateProjectWithStation("P", "Conti Depot", "Col 359 Sector MR-V d2-97",
+            ("steel", "Steel", 19436));
+        t.SetActiveProject(1);
+        var store = CreateStore(t, out _);
+        store.Handle(Buy("steel", "Steel", 1168));
+
+        store.Handle(Dock("Conti Depot", "Col 359 Sector MR-V d2-97"));
+        store.Handle(Contribute(new Contribution("steel", "Steel", 1168)));
+
+        Assert.Equal(1168, t.GetSubmitted(1, "steel"));
+        Assert.Equal(0, t.GetStock("steel")); // 1168 - 1168
+    }
+
+    [Fact]
+    public void Contribution_MultipleCommodities_InOneEvent()
+    {
+        using var t = TestDb.Create();
+        t.CreateProjectWithStation("P", "Conti Depot", "Sys",
+            ("steel", "Steel", 500), ("titanium", "Titanium", 200));
+        t.SetActiveProject(1);
+        var store = CreateStore(t, out _);
+        store.Handle(Buy("steel", "Steel", 100));
+        store.Handle(Buy("titanium", "Titanium", 200));
+
+        store.Handle(Dock("Conti Depot", "Sys"));
+        store.Handle(Contribute(
+            new Contribution("steel", "Steel", 100),
+            new Contribution("titanium", "Titanium", 200)));
+
+        Assert.Equal(100, t.GetSubmitted(1, "steel"));
+        Assert.Equal(200, t.GetSubmitted(1, "titanium"));
+        Assert.Equal(0, t.GetStock("steel"));
+        Assert.Equal(0, t.GetStock("titanium"));
+    }
+
+    [Fact]
+    public void Contribution_AtNonTargetStation_IgnoredWithWarning()
+    {
+        using var t = TestDb.Create();
+        t.CreateProjectWithStation("P", "Conti Depot", "Sys", ("steel", "Steel", 500));
+        t.SetActiveProject(1);
+        var store = CreateStore(t, out var warns);
+        store.Handle(Buy("steel", "Steel", 300));
+
+        store.Handle(Dock("Some Other Station", "Sys"));
+        store.Handle(Contribute(new Contribution("steel", "Steel", 100)));
+
+        Assert.Equal(0, t.GetSubmitted(1, "steel"));
+        Assert.Equal(300, t.GetStock("steel")); // 库存不受影响
+        Assert.Contains("不在当前工程", warns[0]);
+    }
+
+    [Fact]
+    public void Contribution_WithoutPriorBuy_CreatesNegativeStock()
+    {
+        // 日志缺失买入：贡献直接透支为负
+        using var t = TestDb.Create();
+        t.CreateProjectWithStation("P", "Conti Depot", "Sys", ("steel", "Steel", 19436));
+        t.SetActiveProject(1);
+        var store = CreateStore(t, out _);
+
+        store.Handle(Dock("Conti Depot", "Sys"));
+        store.Handle(Contribute(new Contribution("steel", "Steel", 1168)));
+
+        Assert.Equal(1168, t.GetSubmitted(1, "steel"));
+        Assert.Equal(-1168, t.GetStock("steel")); // 透支
+    }
+
+    [Fact]
+    public void Contribution_RecordsTodaySubmitted_ByEventTimestamp()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Conti Depot", "Sys", ("steel", "Steel", 500));
+        t.SetActiveProject(pid);
+        var store = CreateStore(t, out _);
+        var today = DateTime.Today;
+        store.Handle(Buy("steel", "Steel", 300));
+        store.Handle(Dock("Conti Depot", "Sys"));
+
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.ColonisationContribution,
+            EventName = "ColonisationContribution",
+            Timestamp = new DateTimeOffset(today.AddHours(10)), // 今天 10:00 本地
+            Contributions = [new Contribution("steel", "Steel", 100)],
+        });
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.ColonisationContribution,
+            EventName = "ColonisationContribution",
+            Timestamp = new DateTimeOffset(today.AddHours(12)),
+            Contributions = [new Contribution("steel", "Steel", 50)],
+        });
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.ColonisationContribution,
+            EventName = "ColonisationContribution",
+            Timestamp = new DateTimeOffset(today.AddDays(-1).AddHours(9)), // 昨天不计入
+            Contributions = [new Contribution("steel", "Steel", 999)],
+        });
+
+        var agg = new AggregationService(t.Db, () => today);
+        Assert.Equal(150, agg.GetDashboard(pid, 1000).TodaySubmitted);
     }
 }

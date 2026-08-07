@@ -20,4 +20,9 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.10" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Inara 抓取模块（纯类库，不拖入 WPF 依赖链） -->
+    <ProjectReference Include="..\ColonizationTracker.Materials\ColonizationTracker.Materials.csproj" />
+  </ItemGroup>
+
 </Project>

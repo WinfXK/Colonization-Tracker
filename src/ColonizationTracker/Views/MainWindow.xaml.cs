@@ -21,16 +21,25 @@ public partial class MainWindow : Window
 
         ((INotifyCollectionChanged)EventLogList.Items).CollectionChanged += (_, _) =>
         {
-            if (EventLogList.Items.Count > 0)
+            if (_atBottom && EventLogList.Items.Count > 0)
                 EventLogList.ScrollIntoView(EventLogList.Items[^1]);
         };
+    }
+
+    /// <summary>用户是否位于日志底部附近（决定新日志是否自动跟随，向上滚动查看历史时不打断）。</summary>
+    private bool _atBottom = true;
+
+    private void EventLogList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        _atBottom = e.VerticalOffset >= e.ExtentHeight - e.ViewportHeight - 1;
     }
 
     // ---------- 双击单元格手动修正 ----------
 
     private void DataGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        var cell = FindVisualChild<DataGridCell>((DependencyObject)e.OriginalSource);
+        // OriginalSource 是最深的文本元素，单元格是其祖先——必须向上查找
+        var cell = FindAncestor<DataGridCell>((DependencyObject)e.OriginalSource);
         if (cell?.Column is null || cell.DataContext is not MaterialRow row)
             return;
 
@@ -85,6 +94,22 @@ public partial class MainWindow : Window
 
     private void StationMenu_Delete(object sender, RoutedEventArgs e) =>
         _vm.DeleteStationCommand.Execute(MenuStation(sender));
+
+    // ---------- 日志右键复制（方便反馈调试） ----------
+
+    private void LogMenu_CopySelected(object sender, RoutedEventArgs e)
+    {
+        var selected = EventLogList.SelectedItems.Cast<string>().ToList();
+        if (selected.Count > 0)
+            System.Windows.Clipboard.SetText(string.Join("\n", selected));
+    }
+
+    private void LogMenu_CopyAll(object sender, RoutedEventArgs e)
+    {
+        var all = EventLogList.Items.Cast<string>().ToList();
+        if (all.Count > 0)
+            System.Windows.Clipboard.SetText(string.Join("\n", all));
+    }
 
     // ---------- 运力快捷修改 ----------
 

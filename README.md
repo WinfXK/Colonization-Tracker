@@ -1,6 +1,6 @@
 # Colonization Tracker — 《Elite: Dangerous》物流统计助手
 
-通过实时解析 E:D 游戏 Journal 日志，自动追踪殖民地建设工程的物流进度：买入自动入库存池、目标站卖出自动记账，三栏深色界面一目了然。
+通过实时解析 E:D 游戏 Journal 日志，自动追踪殖民地建设工程的物流进度：买入自动入库存池、殖民船贡献（`ColonisationContribution`）自动记账，三栏深色界面一目了然。
 
 ## 快速开始
 
@@ -20,7 +20,7 @@ dotnet run --project ColonizationTracker.Simulator -c Release -- --scenario full
 | 区域 | 功能 |
 |---|---|
 | 顶栏 | 应用标题 + 日志监听状态灯（🟢 监听中 / 🔴 目录缺失或异常）；设置、导入/导出工程 |
-| 左栏 | 工程下拉（新建 / **右键编辑** / 删除；**右键可修改名称与截止日期**）+ 站点复选框列表（新增、导入清单、删除选中、**全选/清空**；**站点右键重命名/删除**） |
+| 左栏 | 工程下拉（新建 / **右键编辑** / 删除；**右键可修改名称与截止日期**）+ 站点复选框列表（新增、导入清单、删除选中、**全选/清空**；**站点右键编辑：名称/星系/别名/描述**——别名用于显示，真实站名仍用于日志匹配；描述可记位置如「5 A」） |
 | 中部 | 勾选站点的**合并材料表格**：序号 / 商品 / 需要 / 已购买 / 已提交 / 剩余提交 / 欠购 / 进度条 |
 | 右栏 | 看板：材料种类/总量/已完成/剩余；运力规划（单趟运量 + 剩余趟数，快捷修改）；时间管理（截止日期 + **✏️ 修改按钮**、剩余天数、每日趟数/吨数，**紧迫时红色告警**） |
 | 底部 | 事件日志条：实时显示停靠、买入、提交、忽略警告（可清空） |
@@ -43,7 +43,7 @@ dotnet run --project ColonizationTracker.Simulator -c Release -- --scenario full
    ```powershell
    dotnet run --project ColonizationTracker.Simulator -c Release
    ```
-   实时观察：`MarketBuy` → 「已购买」递增；目标站 `MarketSell` → 「已提交」递增且「已购买」同步减少；非目标站卖出/清单外买入 → 事件日志出现 ⚠️ 警告。
+   实时观察：`MarketBuy` → 「已购买」递增；目标站 `ColonisationContribution` → 「已提交」递增且「已购买」同步减少；非目标站贡献/清单外买入 → 事件日志出现 ⚠️ 警告。
 5. **验证轮转**：模拟器写入第二个日志文件（模拟游戏午夜轮转），记录不中断。
 6. **重启应用**：数值不翻倍（已读游标持久化于数据库）。
 7. **其他**：双击/右键单元格手动修正 → 重启保持；看板「修改截止日期」改期 → 剩余天数/告警即时刷新；导出 JSON → 删工程 → 导入恢复；运力改小 → 趟数变化。
@@ -54,7 +54,7 @@ dotnet run --project ColonizationTracker.Simulator -c Release -- --scenario full
 ColonizationTracker.Simulator [--scenario full|catchup|loop] [--dir <路径>] [--speed <毫秒>] [--quiet]
 ```
 
-- `full`（默认）：完整物流场景——目标站买入/提交、离开后非目标站卖出（应被忽略）、轮转文件续接、清单外商品过滤。
+- `full`（默认）：完整物流场景——目标站买入/提交（殖民船 `ColonisationContribution`，站名带 `$EXT_PANEL_ColonisationShip;` 前缀）、离开后非目标站贡献（应被忽略）、轮转文件续接、清单外商品过滤。
 - `catchup`：一次性生成多个历史文件，用于验证「首次启动只处理最新文件」。
 - `loop`：仅位置噪声（Docked/FSDJump），不产生数据变化，用于观察 UI 实时刷新。
 
@@ -64,7 +64,7 @@ ColonizationTracker.Simulator [--scenario full|catchup|loop] [--dir <路径>] [-
 
 - **数据层**：SQLite（`Microsoft.Data.Sqlite`），WAL 模式，单写者连接 + 读连接池；`MarketSell` 的「站点进度 +n」与「库存 -n」在同一事务内原子执行。
 - **日志监听**：`FileSystemWatcher` + 150ms 去抖；每个文件的已读偏移持久化到 `FileCursors` 表，应用重启从断点续读；断行缓冲；`FileShare.ReadWrite|Delete` 兼容游戏文件共享模式。
-- **严格匹配**：`MarketSell` 必须「当前停靠位置 ∈ 激活工程站点 ∧ 商品 ∈ 该站需求清单」才记账，否则警告并忽略；「已购买」过滤默认开启（仅记录激活工程清单内商品，设置中可关）。
+- **严格匹配**：提交事件（`ColonisationContribution` 为主，`MarketSell` 兼容保留）必须「当前停靠位置 ∈ 激活工程站点 ∧ 商品 ∈ 该站需求清单」才记账，否则警告并忽略；殖民船站名自动剥离 `$EXT_PANEL_ColonisationShip; ` 前缀；「已购买」过滤默认开启（仅记录激活工程清单内商品，设置中可关）。
 - **透支智能处理**：日志缺失买入时（应用未运行、日志丢失），玩家直接提交会被记入进度，库存池**自动透支为负值**（红色显示，悬停提示）；「欠购」按真实缺口计算 `需求 - 已提交 - 可用持仓`，玩家不会因日志缺失而重复购买。手动修正「已购买」也支持填负数补记透支。
 - **商品归一化**：ED 日志的 `Type` 为小写去空格（`cmmcomposite`），导入清单自动归一化匹配，杜绝数据错记。
 - **数据文件**：`colonization.db` 位于应用目录（便携），损坏时提示备份 `.corrupt` 后重建，绝不静默删库。

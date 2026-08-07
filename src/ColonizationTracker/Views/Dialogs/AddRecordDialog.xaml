@@ -1,0 +1,52 @@
+<Window Background="{StaticResource BgBrush}" x:Class="ColonizationTracker.Views.Dialogs.AddRecordDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="添加记录（补记提交）" Width="400" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <StackPanel Margin="18,16">
+        <TextBlock Foreground="{StaticResource TextDimBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12">
+            补记一次已完成运输的提交：站点「已提交」+数量、「已购买」-数量（库存不足自动透支）。<Run Text="追加而非覆写"/>
+        </TextBlock>
+
+        <TextBlock Text="站点" Style="{StaticResource StatLabel}" Margin="0,0,0,4"/>
+        <ComboBox x:Name="StationCombo" DisplayMemberPath="Name" SelectionChanged="OnStationChanged"/>
+
+        <TextBlock Text="材料（该站需求清单）" Style="{StaticResource StatLabel}" Margin="0,12,0,4"/>
+        <ComboBox x:Name="MaterialCombo">
+            <ComboBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding DisplayName}"/>
+                        <TextBlock Text="{Binding Required, StringFormat=（需 {0:N0}）}" Margin="6,0,0,0"
+                                   Foreground="{StaticResource TextDimBrush}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="AmountBox" TextChanged="OnInputChanged" VerticalContentAlignment="Center"
+                     ToolTip="输入数量，右侧选择按「趟数 × 运力」还是「材料总数」"/>
+            <!-- 注意：不要在此设 IsSelected——InitializeComponent 期间触发 SelectionChanged 时
+                 PreviewText 等后续控件尚未创建，会在 RecalcPreview 中空引用。在构造函数中设置。 -->
+            <ComboBox x:Name="ModeCombo" Grid.Column="1" Width="130" Margin="8,0,0,0"
+                      SelectionChanged="OnInputChanged">
+                <ComboBoxItem Content="运送趟数（×运力）"/>
+                <ComboBoxItem Content="材料总数"/>
+            </ComboBox>
+        </Grid>
+
+        <TextBlock x:Name="PreviewText" Foreground="{StaticResource TextDimBrush}" FontSize="12"
+                   Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
+            <Button x:Name="OkButton" Content="添加" Width="76" Style="{StaticResource AccentButton}"
+                    IsDefault="True" Click="OnOk"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
