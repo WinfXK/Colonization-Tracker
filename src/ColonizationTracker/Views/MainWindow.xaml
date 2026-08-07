@@ -123,16 +123,14 @@
                         </ListBox>
                     </DockPanel>
 
-                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                    <WrapPanel Grid.Row="3" Margin="0,10,0,0">
                         <Button x:Name="AddStationButton" Content="＋ 站点" Command="{Binding AddStationCommand}"
-                                Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                                Style="{StaticResource SmallButton}" Margin="0,0,6,4"/>
                         <Button Content="导入清单" Command="{Binding ImportCsvCommand}"
-                                Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
-                        <Button Content="🌐 Inara 抓取" Command="{Binding InaraFetchCommand}"
-                                Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+                                Style="{StaticResource SmallButton}" Margin="0,0,6,4"/>
                         <Button Content="删除选中" Command="{Binding DeleteSelectedStationsCommand}"
-                                Style="{StaticResource SmallButton}"/>
-                    </StackPanel>
+                                Style="{StaticResource SmallButton}" Margin="0,0,0,4"/>
+                    </WrapPanel>
                 </Grid>
             </Border>
 
@@ -188,11 +186,11 @@
                                                 EditingElementStyle="{StaticResource CellEditTextBox}"/>
                             <DataGridTextColumn Header="欠购" Binding="{Binding Shortfall, StringFormat=N0}" Width="80"
                                                 EditingElementStyle="{StaticResource CellEditTextBox}"/>
-                            <DataGridTemplateColumn Header="进度" Width="172">
+                            <DataGridTemplateColumn Header="进度" Width="180">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
-                                            <ProgressBar Width="100" Height="14" Minimum="0" Maximum="1"
+                                            <ProgressBar Width="125" Height="14" Minimum="0" Maximum="1"
                                                          Value="{Binding Progress}" Margin="0,0,8,0"/>
                                             <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center"
                                                        FontSize="12" Foreground="{StaticResource TextDimBrush}"/>
@@ -278,7 +276,8 @@
 
                         <DockPanel Margin="0,4,0,8">
                             <TextBlock Text="时间管理" FontWeight="SemiBold" FontSize="14"/>
-                            <Button DockPanel.Dock="Right" Content="✏️ 修改截止日期" Style="{StaticResource SmallButton}"
+                            <Button DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                    Content="✏️ 修改日期" Style="{StaticResource SmallButton}"
                                     Command="{Binding EditProjectCommand}"
                                     CommandParameter="{Binding ActiveProject}"
                                     ToolTip="修改工程截止日期（剩余天数随之更新）"/>
@@ -304,13 +303,6 @@
                                     <Run Text="{Binding TripsPerDayText}"/><Run Text=" 趟 · "/><Run Text="{Binding TonsPerDayText}"/><Run Text=" 吨"/>
                                 </TextBlock>
                             </Grid>
-                        </Border>
-
-                        <Border Style="{StaticResource StatCard}" BorderBrush="#2A2F38">
-                            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource TextDimBrush}">
-                                提示：右侧数字基于勾选站点聚合。
-                                当剩余天数 ≤ 7 天或每日吨数超 500 时，剩余天数会变红告警。
-                            </TextBlock>
                         </Border>
 
                         <!-- 总进度：超大数字填满卡片（Viewbox 自动缩放防溢出），置于看板最底部 -->
