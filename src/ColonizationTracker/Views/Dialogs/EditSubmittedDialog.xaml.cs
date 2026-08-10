@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using ColonizationTracker.Models;
 
 namespace ColonizationTracker.Views.Dialogs;
@@ -28,6 +29,7 @@ public partial class EditSubmittedDialog : Window
     public EditSubmittedDialog(string commodityDisplay, IEnumerable<(Station Station, StationDemand Demand)> rows)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         _lines = rows.Select(r => new StationLine(
             r.Demand,
             r.Station.Name,
@@ -35,6 +37,27 @@ public partial class EditSubmittedDialog : Window
             r.Demand.Submitted.ToString())).ToList();
         HintText.Text = $"「{commodityDisplay}」在各勾选站点的已提交数量（爆船丢货等意外可手动修正）";
         StationList.ItemsSource = _lines;
+
+        // 打开即聚焦并全选第一个输入框（与已购买弹窗一致，免去手动点击与选择）
+        Loaded += (_, _) =>
+        {
+            if (FindVisualChild<TextBox>(StationList) is { } box)
+            {
+                box.Focus();
+                box.SelectAll();
+            }
+        };
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject obj) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(obj); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(obj, i);
+            if (child is T t) return t;
+            if (FindVisualChild<T>(child) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>确定后调用，将各行新值写库。</summary>

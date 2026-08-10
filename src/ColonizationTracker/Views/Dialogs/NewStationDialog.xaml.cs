@@ -9,6 +9,7 @@ public partial class NewStationDialog : Window
     public NewStationDialog(Station? existing = null)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         if (existing is not null)
         {
             Title = "编辑站点";

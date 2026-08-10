@@ -12,6 +12,8 @@ public enum JournalEventKind
     MarketSell,
     /// <summary>殖民地建设贡献（殖民船菜单提交材料）。</summary>
     ColonisationContribution,
+    /// <summary>停靠后市场数据就绪（无商品清单，仅作触发信号；裸 MarketID 事件不算）。</summary>
+    Market,
 }
 
 /// <summary>ColonisationContribution 中的单项贡献（一次可贡献多种材料）。</summary>

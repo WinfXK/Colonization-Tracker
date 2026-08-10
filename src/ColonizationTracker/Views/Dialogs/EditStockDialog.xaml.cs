@@ -8,6 +8,7 @@ public partial class EditStockDialog : Window
     public EditStockDialog(string commodityDisplay, long current)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         HintText.Text = $"「{commodityDisplay}」当前已购买: {current:N0}";
         ValueBox.Text = current.ToString();
         Loaded += (_, _) => { ValueBox.Focus(); ValueBox.SelectAll(); };

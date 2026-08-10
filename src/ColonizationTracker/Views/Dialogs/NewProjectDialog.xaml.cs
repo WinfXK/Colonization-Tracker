@@ -10,6 +10,7 @@ public partial class NewProjectDialog : Window
     public NewProjectDialog(Project? existing = null)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         if (existing is not null)
         {
             Title = "编辑工程";

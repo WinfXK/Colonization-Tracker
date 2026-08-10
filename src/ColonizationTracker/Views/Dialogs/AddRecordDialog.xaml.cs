@@ -4,26 +4,51 @@ using ColonizationTracker.Models;
 namespace ColonizationTracker.Views.Dialogs;
 
 /// <summary>
-/// 添加记录（补记提交）：选站点 → 选该站清单材料 → 输入数量
-/// （趟数 × 运力 或 材料总数），确定后追加「已提交 +N / 库存 -N」。
+/// 添加记录（补记）：选记录类型（提交/购买）→ 站点 → 该站清单材料 → 输入数量
+/// （趟数 × 运力 或 材料总数）。提交 =「已提交 +N / 库存 -N（不足自动补记购买）」；
+/// 购买 =「库存 +N」（记入当前工程）。材料后缀随类型智能显示：提交模式「已交」、
+/// 购买模式「已购」（当前工程库存 + 该站已交）。
 /// </summary>
 public partial class AddRecordDialog : Window
 {
+    /// <summary>材料行：需求/已交/已购（后缀随记录类型变化）。</summary>
+    public sealed class MaterialLine
+    {
+        public MaterialLine(StationDemand demand, long purchased, bool isBuy)
+        {
+            Demand = demand;
+            Suffix = isBuy ? $" · 已购 {purchased:N0}）" : $" · 已交 {demand.Submitted:N0}）";
+        }
+
+        public StationDemand Demand { get; }
+        public string DisplayName => Demand.DisplayName;
+        public long Required => Demand.Required;
+        /// <summary>「已交 X）」或「已购 X）」。</summary>
+        public string Suffix { get; }
+    }
+
     private readonly long _cargoCapacity;
     private readonly List<Station> _stations;
     private readonly Func<long, List<StationDemand>> _getDemands;
+    private readonly Func<string, long> _getStock;
 
     public AddRecordDialog(IEnumerable<Station> stations, long cargoCapacity,
-        Func<long, List<StationDemand>> getDemands)
+        Func<long, List<StationDemand>> getDemands, Func<string, long> getStock)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         _cargoCapacity = cargoCapacity;
         _stations = stations.ToList();
         _getDemands = getDemands;
+        _getStock = getStock;
         StationCombo.ItemsSource = _stations;
         if (_stations.Count > 0) StationCombo.SelectedIndex = 0;
-        ModeCombo.SelectedIndex = 0; // InitializeComponent 之后设置，避免事件回调访问未创建控件
+        TypeCombo.SelectedIndex = 0; // InitializeComponent 之后设置，避免事件回调访问未创建控件
+        ModeCombo.SelectedIndex = 0;
     }
+
+    /// <summary>记录类型：0 = 提交（默认），1 = 购买。</summary>
+    public int RecordType => TypeCombo.SelectedIndex == 1 ? 1 : 0;
 
     /// <summary>确定后的结果：目标站点、商品 key/显示名、追加吨数。</summary>
     public long StationId { get; private set; }
@@ -32,15 +57,33 @@ public partial class AddRecordDialog : Window
     public string DisplayName { get; private set; } = "";
     public long Amount { get; private set; }
 
+    private void OnTypeChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        // 购买模式：材料不限于「需求 > 0」（可补记任意清单材料），标签同步提示
+        if (MaterialLabel is null || MaterialCombo is null) return;
+        ReloadMaterials();
+    }
+
     private void OnStationChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        ReloadMaterials();
+        RecalcPreview();
+    }
+
+    /// <summary>按当前记录类型与站点刷新材料列表：
+    /// 提交模式只列需求 &gt; 0 且后缀「已交」；购买模式列全部且后缀「已购」（当前工程库存 + 该站已交）。</summary>
+    private void ReloadMaterials()
+    {
+        var isBuy = RecordType == 1;
+        MaterialLabel.Text = isBuy ? "材料（当前工程清单）" : "材料（该站需求清单）";
         if (StationCombo.SelectedItem is not Station st) return;
-        // 仅列出该站需求清单中需求量 > 0 的材料
-        MaterialCombo.ItemsSource = _getDemands(st.Id)
-            .Where(d => d.Required > 0)
+        var demands = _getDemands(st.Id);
+        var filtered = isBuy ? demands : demands.Where(d => d.Required > 0);
+        MaterialCombo.ItemsSource = filtered
+            .Select(d => new MaterialLine(d,
+                Math.Max(0, _getStock(d.Commodity)) + d.Submitted, isBuy))
             .ToList();
         if (MaterialCombo.Items.Count > 0) MaterialCombo.SelectedIndex = 0;
-        RecalcPreview();
     }
 
     private void OnInputChanged(object sender, RoutedEventArgs e) => RecalcPreview();
@@ -69,7 +112,7 @@ public partial class AddRecordDialog : Window
             MessageBox.Show("请先选择站点。", "输入无效", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (MaterialCombo.SelectedItem is not StationDemand demand)
+        if (MaterialCombo.SelectedItem is not MaterialLine line)
         {
             MessageBox.Show("请选择材料（该站点清单为空）。", "输入无效", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -83,8 +126,8 @@ public partial class AddRecordDialog : Window
 
         StationId = st.Id;
         StationName = st.Name;
-        CommodityKey = demand.Commodity;
-        DisplayName = demand.DisplayName;
+        CommodityKey = line.Demand.Commodity;
+        DisplayName = line.Demand.DisplayName;
         DialogResult = true;
     }
 }

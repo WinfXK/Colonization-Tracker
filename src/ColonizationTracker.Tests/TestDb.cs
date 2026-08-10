@@ -8,11 +8,15 @@ namespace ColonizationTracker.Tests;
 public sealed class TestDb : IDisposable
 {
     public DatabaseService Db { get; }
+
+    /// <summary>数据库文件路径（迁移测试需要重建 DatabaseService 模拟旧库升级）。</summary>
+    public string DbPath { get; }
     private readonly string _path;
 
     private TestDb(string path)
     {
         _path = path;
+        DbPath = path;
         Db = new DatabaseService(path);
     }
 

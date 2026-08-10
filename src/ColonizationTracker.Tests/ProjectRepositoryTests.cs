@@ -49,18 +49,19 @@ public class ProjectRepositoryTests
     }
 
     [Fact]
-    public void RecordSubmission_DeductsStock_AndAllowsOverdraft()
+    public void RecordSubmission_AutoBackfillsPurchase_WhenStockInsufficient()
     {
         using var t = TestDb.Create();
         t.CreateProjectWithStation("P", "St", "Sys", ("steel", "Steel", 500));
         var repo = new ProjectRepository(t.Db);
 
-        repo.RecordSubmission(1, "steel", "Steel", 1168); // 无库存 → 透支 -1168
-        Assert.Equal(-1168, t.GetStock("steel"));
+        repo.RecordSubmission(1, "steel", "Steel", 1168); // 无库存 → 自动补购 1168，库存归 0
+        Assert.Equal(0, t.GetStock("steel"));
         Assert.Equal(1168, t.GetSubmitted(1, "steel"));
 
-        repo.RecordSubmission(1, "steel", "Steel", 200); // 已有透支 → -1368
-        Assert.Equal(-1368, t.GetStock("steel"));
+        repo.RecordSubmission(1, "steel", "Steel", 200); // 仍无库存 → 再自动补购 200
+        Assert.Equal(0, t.GetStock("steel"));
+        Assert.Equal(1368, t.GetSubmitted(1, "steel"));
     }
 
     [Fact]

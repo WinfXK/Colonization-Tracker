@@ -21,9 +21,13 @@ public static class ImportExportService
     /// 千分位逗号、UTF-8 与 GB18030 编码回退。列：StationName,SystemName,Commodity,Required
     /// （站点列可省略，省略时行内 StationName 为 null）。
     /// </summary>
-    public static List<CsvDemandRow> ParseDemandCsv(string path)
+    public static List<CsvDemandRow> ParseDemandCsv(string path) =>
+        ParseDemandCsvText(ReadTextWithFallback(path));
+
+    /// <summary>粘贴文本导入：与文件导入同一套解析（Tab/逗号、表头关键字、编码仅限
+    /// 输入文本本身）。文件导入内部也走此重载。</summary>
+    public static List<CsvDemandRow> ParseDemandCsvText(string text)
     {
-        var text = ReadTextWithFallback(path);
         var lines = text.Replace("\r\n", "\n").Split('\n')
             .Select(l => l.Trim('﻿', ' ', '\t'))
             .Where(l => l.Length > 0)

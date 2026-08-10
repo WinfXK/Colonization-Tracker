@@ -1,4 +1,5 @@
 using ColonizationTracker.Data;
+using ColonizationTracker.Journal;
 using ColonizationTracker.Models;
 using ColonizationTracker.Services;
 
@@ -122,9 +123,9 @@ public class AggregationServiceTests
     }
 
     [Fact]
-    public void PurchasedDisplay_NormalPositiveStock_ShowsStock()
+    public void PurchasedDisplay_NormalPositiveStock_ShowsTotalPurchased()
     {
-        // 买 2000 交 1168 → 净 832 < 提交 1168 → 显示 1168（按用户规则并入提交量）
+        // 买 2000 交 1168 → 已购买 = 净 832 + 提交 1168 = 2000（精确购买量）
         using var t = TestDb.Create();
         var pid = t.CreateProjectWithStation("P", "St", "Sys", ("steel", "Steel", 20000));
         new ProjectRepository(t.Db).SetStationSelected(1, true);
@@ -135,7 +136,27 @@ public class AggregationServiceTests
         var row = new AggregationService(t.Db).GetMaterialRows(pid).Single();
 
         Assert.Equal(832, row.Purchased);
-        Assert.Equal(1168, row.PurchasedDisplay);
+        Assert.Equal(2000, row.PurchasedDisplay); // 832 + 1168
+    }
+
+    [Fact]
+    public void PurchasedProgress_ReflectsPurchasedShare_AndClampsAtOne()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys", ("steel", "Steel", 20000));
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        new ProjectRepository(t.Db).SetStockQuantity("steel", 832);
+        new ProjectRepository(t.Db).SetDemandSubmitted(
+            new ProjectRepository(t.Db).GetDemands(1)[0].Id, 1168);
+
+        var row = new AggregationService(t.Db).GetMaterialRows(pid).Single();
+
+        Assert.Equal(0.1, row.PurchasedProgress, 3); // (832+1168)/20000 = 0.1
+        Assert.Equal(1168.0 / 20000, row.Progress, 3); // 蓝段 = 已提交/需求
+
+        // 多买超需求 → 黄段钳制到 1
+        new ProjectRepository(t.Db).SetStockQuantity("steel", 50000);
+        Assert.Equal(1.0, new AggregationService(t.Db).GetMaterialRows(pid).Single().PurchasedProgress);
     }
 
     [Fact]
@@ -188,6 +209,242 @@ public class AggregationServiceTests
     {
         using var t = TestDb.Create();
         Assert.Empty(new AggregationService(t.Db).GetMaterialRows(0));
+    }
+
+    // ---------- 单站购买辅助（GetStationShortfalls） ----------
+
+    [Fact]
+    public void StationShortfalls_CombinesDemandWithGlobalStock()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys",
+            ("steel", "Steel", 200), ("titanium", "Titanium", 100));
+        new ProjectRepository(t.Db).SetDemandSubmitted(
+            new ProjectRepository(t.Db).GetDemands(1)[0].Id, 50); // steel 已交 50
+        new ProjectRepository(t.Db).SetStockQuantity("steel", 80); // 全局库存 80
+
+        var rows = new AggregationService(t.Db).GetStationShortfalls(1);
+
+        Assert.Equal(2, rows.Count);
+        var steel = rows.Single(r => r.Commodity == "steel");
+        Assert.Equal(200, steel.Required);
+        Assert.Equal(50, steel.Submitted);
+        Assert.Equal(130, steel.Purchased); // max(0,80)+50
+        Assert.Equal(70, steel.Shortfall);  // 200-50-80
+        var titanium = rows.Single(r => r.Commodity == "titanium");
+        Assert.Equal(100, titanium.Shortfall); // 100-0-0（无库存无提交）
+    }
+
+    [Fact]
+    public void StationShortfalls_IsolatedPerStation()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "站A", "Sys", ("steel", "Steel", 200));
+        t.CreateStation(pid, "站B", "Sys", ("steel", "Steel", 500));
+
+        var rowsA = new AggregationService(t.Db).GetStationShortfalls(1);
+        var rowsB = new AggregationService(t.Db).GetStationShortfalls(2);
+
+        Assert.Single(rowsA);
+        Assert.Equal(200, rowsA[0].Required);
+        Assert.Single(rowsB);
+        Assert.Equal(500, rowsB[0].Required);
+    }
+
+    [Fact]
+    public void StationShortfalls_NegativeStock_CountsZeroAvailable()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys", ("steel", "Steel", 100));
+        new ProjectRepository(t.Db).SetDemandSubmitted(
+            new ProjectRepository(t.Db).GetDemands(1)[0].Id, 40);
+        new ProjectRepository(t.Db).SetStockQuantity("steel", -30); // 历史透支
+
+        var row = new AggregationService(t.Db).GetStationShortfalls(1).Single();
+
+        Assert.Equal(60, row.Shortfall);  // 100-40-max(0,-30)
+        Assert.Equal(40, row.Purchased);  // max(0,-30)+40
+    }
+
+    [Fact]
+    public void StationShortfalls_FiltersZeroRequirement()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys", ("steel", "Steel", 0));
+
+        Assert.Empty(new AggregationService(t.Db).GetStationShortfalls(1));
+    }
+
+    [Fact]
+    public void StationShortfalls_RecentlyPurchased_First_ThenByShortfall()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys",
+            ("steel", "Steel", 1000), ("titanium", "Titanium", 500), ("water", "Water", 800));
+        t.SetActiveProject(pid);
+        var store = new JournalEventStore(t.Db);
+        // 购买 steel（最近交互=仅购买），titanium/water 从未购买
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.Docked, EventName = "Docked",
+            StationName = "St", StarSystem = "Sys",
+        });
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.MarketBuy, EventName = "MarketBuy",
+            CommodityKey = "steel", DisplayName = "Steel", Count = 100,
+        });
+
+        var rows = new AggregationService(t.Db).GetStationShortfalls(1);
+
+        Assert.Equal("steel", rows[0].Commodity);  // 购买过的排最前
+        Assert.Equal("water", rows[1].Commodity);  // 未购买按欠购量降序：water 800
+        Assert.Equal("titanium", rows[2].Commodity); // titanium 500
+    }
+
+    // ---------- 悬浮窗分组清单（GetShortfallGroups：标题站名下的商品必须本站确认有售） ----------
+
+    [Fact]
+    public void Groups_StationSold_FirstGroup_OthersInSeparatedGroup()
+    {
+        // 玩家在非工程站（Ngalula Vista）购买 cmmcomposite（= 该站确认有售）
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Conti Depot", "Sys",
+            ("cmmcomposite", "CMM Composite", 500), ("steel", "Steel", 1000),
+            ("titanium", "Titanium", 200));
+        t.SetActiveProject(pid);
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        var store = new JournalEventStore(t.Db);
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.Docked, EventName = "Docked",
+            StationName = "Ngalula Vista", StarSystem = "OtherSys",
+        });
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.MarketBuy, EventName = "MarketBuy",
+            CommodityKey = "cmmcomposite", DisplayName = "CMM Composite", Count = 100,
+        });
+
+        var groups = new AggregationService(t.Db)
+            .GetShortfallGroups(pid, "OtherSys", "Ngalula Vista", 5);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Null(groups[0].Label); // 组 1：本站确认有售，直接列于标题下
+        Assert.Equal("cmmcomposite", groups[0].Rows[0].Commodity);
+        Assert.Equal("其它站需求", groups[1].Label); // 组 2：分割线分隔，其余欠购按量
+        Assert.Equal("steel", groups[1].Rows[0].Commodity); // steel 1000 > titanium 200
+        Assert.Equal("titanium", groups[1].Rows[1].Commodity);
+    }
+
+    [Fact]
+    public void Groups_NoStationSaleProof_SingleGroup()
+    {
+        // 当前站从未购买过任何商品 → 无组 1，仅一组（其它站需求），标题不带站名
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Conti Depot", "Sys",
+            ("steel", "Steel", 1000), ("titanium", "Titanium", 200));
+        t.SetActiveProject(pid);
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+
+        var groups = new AggregationService(t.Db)
+            .GetShortfallGroups(pid, "OtherSys", "Ngalula Vista", 5);
+
+        Assert.Single(groups);
+        Assert.Equal("其它站需求", groups[0].Label);
+        Assert.Equal("steel", groups[0].Rows[0].Commodity); // 按欠购量
+    }
+
+    [Fact]
+    public void Groups_DockedAtProjectStation_ItsOwnDemandsInFirstGroup()
+    {
+        // 着陆 Conti Depot（工程站，有需求清单）→ 其自身需求欠购进入组 1（标题带站名），
+        // 其它勾选站（Depot2）需求归组 2「其它站需求」
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Conti Depot", "Sys",
+            ("cmmcomposite", "CMM Composite", 500), ("steel", "Steel", 1000));
+        t.CreateStation(pid, "Depot2", "Sys", ("titanium", "Titanium", 200));
+        t.SetActiveProject(pid);
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        new ProjectRepository(t.Db).SetStationSelected(2, true);
+
+        var groups = new AggregationService(t.Db).GetShortfallGroups(pid, "Sys", "Conti Depot", 5);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Null(groups[0].Label); // 组 1：本站（Conti Depot）自身需求
+        Assert.Equal(["steel", "cmmcomposite"],
+            groups[0].Rows.Select(r => r.Commodity).ToArray()); // 无购买记录 → 按欠购量
+        Assert.Equal("其它站需求", groups[1].Label); // Depot2 的需求
+        Assert.Equal("titanium", groups[1].Rows.Single().Commodity);
+    }
+
+    [Fact]
+    public void Groups_BoughtAndFilled_NotShownAtAll()
+    {
+        // 本站买过但已买够（欠购=0）→ 从清单消失（不占位）
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "Conti Depot", "Sys",
+            ("cmmcomposite", "CMM Composite", 100), ("steel", "Steel", 500));
+        t.SetActiveProject(pid);
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        var store = new JournalEventStore(t.Db);
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.Docked, EventName = "Docked",
+            StationName = "Ngalula Vista", StarSystem = "OtherSys",
+        });
+        store.Handle(new ParsedJournalEvent
+        {
+            Kind = JournalEventKind.MarketBuy, EventName = "MarketBuy",
+            CommodityKey = "cmmcomposite", DisplayName = "CMM Composite", Count = 150, // 买够
+        });
+
+        var groups = new AggregationService(t.Db)
+            .GetShortfallGroups(pid, "OtherSys", "Ngalula Vista", 5);
+
+        Assert.Single(groups); // 组 1 消失（买够），只剩其它站需求
+        Assert.Equal("其它站需求", groups[0].Label);
+        Assert.Equal("steel", groups[0].Rows.Single().Commodity);
+    }
+
+    [Fact]
+    public void StationShortfalls_MaxRows_Truncates()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "St", "Sys",
+            ("steel", "Steel", 100), ("titanium", "Titanium", 200),
+            ("water", "Water", 300), ("polymers", "Polymers", 400));
+
+        var rows = new AggregationService(t.Db).GetStationShortfalls(1, maxRows: 3);
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("polymers", rows[0].Commodity); // 无购买记录 → 按欠购量降序
+    }
+
+    // ---------- 库存归属购买时的勾选工程 ----------
+
+    [Fact]
+    public void StockIsolated_OtherProjectStock_NotCounted_UntilMerge()
+    {
+        // 工程 1 买 Steel → 切工程 2：归属模式不计入工程 1 库存；合并模式计入
+        using var t = TestDb.Create();
+        var pid1 = t.CreateProjectWithStation("P1", "St1", "Sys", ("steel", "Steel", 1000));
+        t.SetActiveProject(pid1);
+        new ProjectRepository(t.Db).SetStockQuantity("steel", 400); // 归属工程 1
+
+        var pid2 = t.CreateProjectWithStation("P2", "St2", "Sys2", ("steel", "Steel", 1000));
+        t.SetActiveProject(pid2);
+        new ProjectRepository(t.Db).SetStationSelected(2, true);
+
+        var agg = new AggregationService(t.Db);
+        var isolated = agg.GetMaterialRows(pid2).Single();
+        Assert.Equal(0, isolated.Purchased);  // 工程 1 的库存不计入
+        Assert.Equal(1000, isolated.Shortfall);
+
+        t.Db.SetSetting("stockIsolated", "False"); // 合并模式
+        var merged = agg.GetMaterialRows(pid2).Single();
+        Assert.Equal(400, merged.Purchased);  // 跨工程合并
+        Assert.Equal(600, merged.Shortfall);
     }
 
     // ---------- 看板 ----------
@@ -278,6 +535,26 @@ public class AggregationServiceTests
         // 1 天 → 紧迫
         new ProjectRepository(t.Db).UpdateProject(new Models.Project { Id = pid, Name = "P", Deadline = DateTime.Today.AddDays(1).ToString("yyyy-MM-dd") });
         Assert.True(new AggregationService(t.Db).GetDashboard(pid, 100).IsUrgent);
+    }
+
+    [Fact]
+    public void Dashboard_TotalPurchased_SumsAcrossRows()
+    {
+        using var t = TestDb.Create();
+        var pid = t.CreateProjectWithStation("P", "站A", "Sys",
+            ("steel", "Steel", 1000), ("titanium", "Titanium", 500));
+        new ProjectRepository(t.Db).SetStationSelected(1, true);
+        var repo = new ProjectRepository(t.Db);
+        var demands = repo.GetDemands(1);
+        repo.SetStockQuantity("steel", 300);   // 买 300 交 0 → 已购买 300
+        repo.SetDemandSubmitted(demands[0].Id, 100); // steel 已购买 = 300 + 100 = 400
+        repo.SetDemandSubmitted(demands[1].Id, 200); // titanium 无库存 → 已购买 = 200
+
+        var d = new AggregationService(t.Db).GetDashboard(pid, 1000);
+
+        Assert.Equal(600, d.TotalPurchased); // 400 + 200
+        Assert.Equal(300, d.TotalSubmitted);
+        Assert.Equal(900, d.TotalPurchasedRemaining); // 1500 需求 - 600 已购买
     }
 
     [Fact]

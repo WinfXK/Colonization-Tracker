@@ -12,9 +12,35 @@ public class JournalParserTests
     [InlineData("steel", "steel")]
     [InlineData("Liquid oxygen", "liquidoxygen")]
     [InlineData("Medical Diagnostic Equipment", "medicaldiagnosticequipment")]
+    [InlineData("Non-Lethal Weapons", "nonlethalweapons")]   // 显示名连字符必须剔除，与 ED 内部名对齐
+    [InlineData("NonLethalWeapons", "nonlethalweapons")]     // ED 日志内部名
     public void NormalizeKey_StripsWhitespaceAndLowercases(string input, string expected)
     {
         Assert.Equal(expected, JournalParser.NormalizeKey(input));
+    }
+
+    [Fact]
+    public void MarketEvent_KnownKind_WithStationFields()
+    {
+        // 停靠后市场数据就绪事件：作为触发信号，携带站名/星系
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-09T08:18:35Z","event":"Market","MarketID":4335431427,"StationName":"Ngalula Vista","StationType":"CraterOutpost","StarSystem":"Col 285 Sector KP-C b27-1"}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal(JournalEventKind.Market, ev!.Kind);
+        Assert.Equal("Ngalula Vista", ev.StationName);
+        Assert.Equal("Col 285 Sector KP-C b27-1", ev.StarSystem);
+    }
+
+    [Fact]
+    public void BareMarketIDEvent_NotMisparsedAsMarket()
+    {
+        // 殖民仓库投递菜单触发的裸 MarketID 事件（无字段）不能被当成市场事件
+        var ev = JournalParser.TryParseLine(
+            """{"timestamp":"2026-08-09T05:51:19Z","event":"MarketID"}""");
+
+        Assert.NotNull(ev);
+        Assert.Equal(JournalEventKind.Other, ev!.Kind);
     }
 
     // ---------- 基础解析 ----------

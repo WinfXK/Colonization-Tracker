@@ -52,3 +52,17 @@ public sealed class StockItem
     public string DisplayName { get; set; } = "";
     public long Quantity { get; set; }
 }
+
+/// <summary>交易历史：每次成功购买/提交的记录（重启后恢复悬浮窗与连续购买序列用）。</summary>
+public sealed class TradeRecord
+{
+    public long Id { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+    /// <summary>"buy" / "submit"。</summary>
+    public string Kind { get; set; } = "";
+    public string Commodity { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public long Count { get; set; }
+    public string SystemName { get; set; } = "";
+    public string StationName { get; set; } = "";
+}

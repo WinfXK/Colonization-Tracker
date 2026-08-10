@@ -1,0 +1,24 @@
+<Window Background="{StaticResource BgBrush}" x:Class="ColonizationTracker.Views.Dialogs.PasteImportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="粘贴导入需求清单" Width="460" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <StackPanel Margin="18,16">
+        <TextBlock Foreground="{StaticResource TextDimBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8">
+            粘贴需求清单文本（格式与 CSV 文件一致，支持 Tab/逗号分隔与中文表头）：
+            站名、星系、商品、需要。每行一条，例如：
+            <LineBreak/>
+            <Run Text="Conti Depot&#x9;Col 359 Sector MR-V d2-97&#x9;Steel&#x9;19436"/>
+            <LineBreak/>
+            <Run Text="或仅 商品 + 数量（两列），稍后选择目标站点"/>
+        </TextBlock>
+        <TextBox x:Name="InputBox" Height="180" AcceptsReturn="True" TextWrapping="NoWrap"
+                 VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                 ToolTip="支持表头：StationName/SystemName/Commodity/Required 或 站点/星系/商品/需要"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
+            <Button Content="导入" Width="76" Style="{StaticResource AccentButton}"
+                    IsDefault="True" Click="OnOk"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

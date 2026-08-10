@@ -37,6 +37,7 @@ public partial class InaraFetchDialog : Window
     public InaraFetchDialog(DatabaseService db)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         _db = db;
         _repo = new ProjectRepository(db);
         LogList.ItemsSource = _log;

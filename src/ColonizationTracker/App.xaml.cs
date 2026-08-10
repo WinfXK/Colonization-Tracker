@@ -41,6 +41,7 @@ public partial class App : Application
             window.Show();
             LogStartup($"主窗口已显示，启动 DB: {_db.DbPath}");
 
+            _vm.AttachOverlayToMainWindow(); // 主窗口创建后挂接悬浮窗激活/失活（锁定态激活隐藏）
             _vm.RestartWatcher();
             LogStartup("日志监听已启动");
         }

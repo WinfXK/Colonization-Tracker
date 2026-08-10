@@ -13,8 +13,14 @@
         </DockPanel>
         <TextBlock Text="飞船单趟运力（吨）" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
         <TextBox x:Name="CapacityBox" Margin="0,4,0,14" Width="120" HorizontalAlignment="Left"/>
-        <CheckBox x:Name="FilterBuyCheck" Margin="0,0,0,18"
+        <CheckBox x:Name="FilterBuyCheck" Margin="0,0,0,10"
                   Content="仅记录当前工程清单内的购买（减少无关数据）"/>
+        <CheckBox x:Name="StockIsolatedCheck" Margin="0,0,0,10"
+                  Content="库存归属购买时的勾选工程（默认开启；关闭则跨工程合并）"/>
+        <CheckBox x:Name="OverlayCheck" Margin="0,0,0,10"
+                  Content="显示悬浮窗（本站欠购清单，常驻屏幕右侧，默认开启）"/>
+        <CheckBox x:Name="OverlayLockedCheck" Margin="0,0,0,18"
+                  Content="锁定悬浮窗（锁定后鼠标穿透不可交互；解锁后可在屏幕上拖动到任意位置）"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
             <Button Content="保存" Width="76" Style="{StaticResource AccentButton}" IsDefault="True" Click="OnOk"/>

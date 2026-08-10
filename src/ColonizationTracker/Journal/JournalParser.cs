@@ -12,16 +12,17 @@ public static class JournalParser
     };
 
     /// <summary>
-    /// 商品 key 归一化：trim + 全部小写 + 去除所有空白。
-    /// ED 日志中 Type 为小写去空格（如 "cmmcomposite"），而 CSV/显示名为
-    /// "CMM Composite"——所有比较必须走归一化后的 key。
+    /// 商品 key 归一化：小写 + 只保留字母数字（去除空白、连字符、下划线等）。
+    /// ED 日志中 Type 为内部名（如 "cmmcomposite"、"NonLethalWeapons"），而 CSV/显示名为
+    /// "CMM Composite"、"Non-Lethal Weapons"——所有比较必须走归一化后的 key，
+    /// 连字符等符号在归一化时一并剔除，保证显示名与内部名收敛到同一 key。
     /// </summary>
     public static string NormalizeKey(string commodity)
     {
         var sb = new System.Text.StringBuilder(commodity.Length);
         foreach (var c in commodity)
         {
-            if (char.IsWhiteSpace(c)) continue;
+            if (!char.IsLetterOrDigit(c)) continue;
             sb.Append(char.ToLowerInvariant(c));
         }
         return sb.ToString();
@@ -58,6 +59,8 @@ public static class JournalParser
                 "MarketBuy" => JournalEventKind.MarketBuy,
                 "MarketSell" => JournalEventKind.MarketSell,
                 "ColonisationContribution" => JournalEventKind.ColonisationContribution,
+                // 精确匹配 Market（停靠后市场数据就绪）；裸 MarketID 事件（殖民仓库投递）不误判
+                "Market" => JournalEventKind.Market,
                 _ => JournalEventKind.Other,
             };
 

@@ -34,6 +34,30 @@ public class ImportExportTests
     }
 
     [Fact]
+    public void ParseCsvText_PastedText_SameAsFile()
+    {
+        // 粘贴导入：与文件导入同一套解析（Tab 分隔 + 中文表头）
+        const string text = "站点\t星系\t商品\t需要\n" +
+                            "Conti Depot\tCol 359 Sector MR-V d2-97\tSteel\t19,436\n" +
+                            "Conti Depot\tCol 359 Sector MR-V d2-97\tCMM Composite\t14,241\n";
+
+        var rows = ImportExportService.ParseDemandCsvText(text);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("Conti Depot", rows[0].StationName);
+        Assert.Equal("Col 359 Sector MR-V d2-97", rows[0].SystemName);
+        Assert.Equal("steel", rows[0].Commodity);
+        Assert.Equal(19436, rows[0].Required);
+        Assert.Equal("cmmcomposite", rows[1].Commodity);
+    }
+
+    [Fact]
+    public void ParseCsvText_EmptyText_ReturnsEmpty()
+    {
+        Assert.Empty(ImportExportService.ParseDemandCsvText("   \n\n"));
+    }
+
+    [Fact]
     public void ParseCsv_CommaDelimited_WithStationColumns()
     {
         var path = TempFile(

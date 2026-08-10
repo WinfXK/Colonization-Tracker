@@ -216,8 +216,8 @@ public sealed class ProjectRepository
     }
 
     /// <summary>
-    /// 补记一次提交（添加记录）：站点已提交 +amount、库存池 -amount（不足自动透支为负）、
-    /// 每日提交量 +amount。与日志事件记账同语义（JournalEventStore.SubmitCommodity），
+    /// 补记一次提交（添加记录）：站点已提交 +amount、库存池 -amount（不足自动补记购买缺口，
+    /// 永不为负）、每日提交量 +amount。与日志事件记账同语义（JournalEventStore.SubmitCommodity），
     /// 事务内原子执行。
     /// </summary>
     public void RecordSubmission(long stationId, string commodity, string displayName, long amount,
@@ -235,10 +235,37 @@ public sealed class ProjectRepository
             updDemand.Parameters.AddWithValue("@c", commodity);
             updDemand.ExecuteNonQuery();
 
+            // 库存池扣减（归属提交站所在工程）：提交默认已购买——库存不足时先自动补记
+            // 购买缺口，再扣减，永不为负。
+            var projectId = GetStationProjectId(stationId);
+            long stock = 0;
+            using (var readStock = txn.Connection!.CreateCommand())
+            {
+                readStock.CommandText = "SELECT Quantity FROM StockItems WHERE Commodity=@c AND ProjectId=@p;";
+                readStock.Parameters.AddWithValue("@c", commodity);
+                readStock.Parameters.AddWithValue("@p", projectId);
+                if (readStock.ExecuteScalar() is long q) stock = q;
+            }
+            var backfill = Math.Max(0, amount - stock); // 缺口（stock 为负时含历史透支，一并补平）
+            if (backfill > 0)
+            {
+                using var addStock = txn.Connection!.CreateCommand();
+                addStock.CommandText =
+                    "INSERT INTO StockItems(ProjectId, Commodity, DisplayName, Quantity) VALUES(@p, @c, @d, @n) " +
+                    "ON CONFLICT(ProjectId, Commodity) DO UPDATE SET Quantity = Quantity + excluded.Quantity, " +
+                    "DisplayName = excluded.DisplayName;";
+                addStock.Parameters.AddWithValue("@p", projectId);
+                addStock.Parameters.AddWithValue("@n", backfill);
+                addStock.Parameters.AddWithValue("@c", commodity);
+                addStock.Parameters.AddWithValue("@d", displayName);
+                addStock.ExecuteNonQuery();
+            }
+
             using var updStock = txn.Connection!.CreateCommand();
             updStock.CommandText =
-                "INSERT INTO StockItems(Commodity, DisplayName, Quantity) VALUES(@c, @d, -@n) " +
-                "ON CONFLICT(Commodity) DO UPDATE SET Quantity = Quantity - @n, DisplayName = @d;";
+                "INSERT INTO StockItems(ProjectId, Commodity, DisplayName, Quantity) VALUES(@p, @c, @d, -@n) " +
+                "ON CONFLICT(ProjectId, Commodity) DO UPDATE SET Quantity = Quantity - @n, DisplayName = @d;";
+            updStock.Parameters.AddWithValue("@p", projectId);
             updStock.Parameters.AddWithValue("@n", amount);
             updStock.Parameters.AddWithValue("@c", commodity);
             updStock.Parameters.AddWithValue("@d", displayName);
@@ -271,11 +298,15 @@ public sealed class ProjectRepository
 
     // ---------- 库存池 ----------
 
+    /// <summary>查询某商品的全局库存总量（跨工程合并；测试辅助/双击已购买预览用，
+    /// 生产聚合按工程归属走 AggregationService）。</summary>
     public StockItem? GetStock(string commodity)
     {
         using var conn = _db.OpenReader();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT Id, Commodity, DisplayName, Quantity FROM StockItems WHERE Commodity=@c;";
+        cmd.CommandText =
+            "SELECT MAX(Id), Commodity, MAX(DisplayName), SUM(Quantity) FROM StockItems " +
+            "WHERE Commodity=@c GROUP BY Commodity;";
         cmd.Parameters.AddWithValue("@c", commodity);
         using var r = cmd.ExecuteReader();
         return r.Read()
@@ -283,11 +314,17 @@ public sealed class ProjectRepository
             : null;
     }
 
-    public List<StockItem> GetAllStock()
+    /// <summary>全部库存。isolated=true：仅当前工程（ProjectId=@p 或 0 全局兜底）；
+    /// isolated=false：跨工程合并（全量）。</summary>
+    public List<StockItem> GetAllStock(long projectId, bool isolated = true)
     {
         using var conn = _db.OpenReader();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT Id, Commodity, DisplayName, Quantity FROM StockItems ORDER BY DisplayName;";
+        cmd.CommandText = isolated
+            ? "SELECT Id, Commodity, DisplayName, Quantity FROM StockItems " +
+              "WHERE ProjectId=@p OR ProjectId=0 ORDER BY DisplayName;"
+            : "SELECT Id, Commodity, DisplayName, Quantity FROM StockItems ORDER BY DisplayName;";
+        cmd.Parameters.AddWithValue("@p", projectId);
         using var r = cmd.ExecuteReader();
         var list = new List<StockItem>();
         while (r.Read())
@@ -295,19 +332,92 @@ public sealed class ProjectRepository
         return list;
     }
 
-    /// <summary>手动覆写全局库存数量（双击"已购买"）。允许负值：负 = 透支（日志缺失买入的直接提交量）。</summary>
+    /// <summary>手动覆写库存数量（双击"已购买"，记入当前激活工程）。允许负值：负 = 透支。</summary>
     public void SetStockQuantity(string commodity, long quantity)
     {
+        var projectId = GetActiveProjectId();
         _db.WithWriter(conn =>
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "INSERT INTO StockItems(Commodity, DisplayName, Quantity) VALUES(@c, @c, @q) " +
-                "ON CONFLICT(Commodity) DO UPDATE SET Quantity=@q;";
+                "INSERT INTO StockItems(ProjectId, Commodity, DisplayName, Quantity) VALUES(@p, @c, @c, @q) " +
+                "ON CONFLICT(ProjectId, Commodity) DO UPDATE SET Quantity=@q;";
+            cmd.Parameters.AddWithValue("@p", projectId);
             cmd.Parameters.AddWithValue("@c", commodity);
             cmd.Parameters.AddWithValue("@q", quantity);
             cmd.ExecuteNonQuery();
             return 0;
         });
+    }
+
+    /// <summary>站点所属工程 Id（Stations.ProjectId）。</summary>
+    public long GetStationProjectId(long stationId)
+    {
+        using var conn = _db.OpenReader();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT ProjectId FROM Stations WHERE Id=@sid;";
+        cmd.Parameters.AddWithValue("@sid", stationId);
+        return cmd.ExecuteScalar() is long pid ? pid : 0;
+    }
+
+    /// <summary>当前激活工程 Id（Settings.activeProjectId；未设置返回 0）。</summary>
+    private long GetActiveProjectId()
+    {
+        using var conn = _db.OpenReader();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Value FROM Settings WHERE Key='activeProjectId';";
+        var v = cmd.ExecuteScalar() as string;
+        return long.TryParse(v, out var id) ? id : 0;
+    }
+
+    /// <summary>补记购买：库存池累加（记入当前激活工程；「添加记录」购买类型用）。</summary>
+    public void AddStock(string commodity, string displayName, long amount)
+    {
+        if (amount <= 0) return;
+        var projectId = GetActiveProjectId();
+        _db.InTransaction(txn =>
+        {
+            using var cmd = txn.Connection!.CreateCommand();
+            cmd.CommandText =
+                "INSERT INTO StockItems(ProjectId, Commodity, DisplayName, Quantity) VALUES(@p, @c, @d, @n) " +
+                "ON CONFLICT(ProjectId, Commodity) DO UPDATE SET Quantity = Quantity + excluded.Quantity, " +
+                "DisplayName = excluded.DisplayName;";
+            cmd.Parameters.AddWithValue("@p", projectId);
+            cmd.Parameters.AddWithValue("@c", commodity);
+            cmd.Parameters.AddWithValue("@d", displayName);
+            cmd.Parameters.AddWithValue("@n", amount);
+            cmd.ExecuteNonQuery();
+            return 0;
+        });
+    }
+
+    /// <summary>最近 N 条交易历史（最新在前；供启动恢复悬浮窗站点与连续购买序列）。</summary>
+    public List<TradeRecord> GetRecentTrades(int limit = 30)
+    {
+        var list = new List<TradeRecord>();
+        using var conn = _db.OpenReader();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "SELECT Id, Timestamp, Kind, Commodity, DisplayName, Count, SystemName, StationName " +
+            "FROM TradeHistory ORDER BY Id DESC LIMIT @n;";
+        cmd.Parameters.AddWithValue("@n", limit);
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add(new TradeRecord
+            {
+                Id = reader.GetInt64(0),
+                Timestamp = DateTimeOffset.TryParse(reader.GetString(1),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var ts) ? ts : default,
+                Kind = reader.GetString(2),
+                Commodity = reader.GetString(3),
+                DisplayName = reader.GetString(4),
+                Count = reader.GetInt64(5),
+                SystemName = reader.GetString(6),
+                StationName = reader.GetString(7),
+            });
+        }
+        return list;
     }
 }

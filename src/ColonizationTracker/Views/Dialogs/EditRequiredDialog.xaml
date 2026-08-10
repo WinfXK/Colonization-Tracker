@@ -1,0 +1,30 @@
+<Window Background="{StaticResource BgBrush}" x:Class="ColonizationTracker.Views.Dialogs.EditRequiredDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="修改需求数量" Width="420" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <StackPanel Margin="18,16">
+        <TextBlock x:Name="HintText" Foreground="{StaticResource TextDimBrush}" FontSize="12"
+                   TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <TextBlock Text="当前各勾选站点需求" Foreground="{StaticResource TextDimBrush}" FontSize="12"/>
+        <ItemsControl x:Name="StationList" Margin="0,4,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" Foreground="{StaticResource TextBrush}" FontSize="12"
+                               Margin="0,2"/>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel Margin="0,14,0,0">
+            <TextBlock DockPanel.Dock="Left" Text="新需求总数" VerticalAlignment="Center"
+                       Foreground="{StaticResource TextDimBrush}"/>
+            <TextBox x:Name="TotalBox" Width="110" HorizontalAlignment="Right" TextAlignment="Right"
+                     ToolTip="按当前各站占比自动分配（某站分到 0 则退出参与）"/>
+        </DockPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="取消" Width="76" Margin="0,0,8,0" IsCancel="True"/>
+            <Button x:Name="OkButton" Content="保存" Width="76" Style="{StaticResource AccentButton}"
+                    IsDefault="True" Click="OnOk"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -17,6 +17,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Inara 商品目录（256 种商品：id/name/url），嵌入资源随单文件发布 -->
+    <EmbeddedResource Include="commoditys.json" />
+    <!-- 总进度 RGB 水流动效着色器（fxc 编译产物，FlowEffect.fx 为源码） -->
+    <EmbeddedResource Include="FlowEffect.ps" />
+    <!-- 事件音效（购买/提交/完成，src\sound），Link 固定逻辑路径便于按名提取 -->
+    <EmbeddedResource Include="..\sound\*.mp3" Link="sound\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.10" />
   </ItemGroup>
 

@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ColonizationTracker.Data;
 using ColonizationTracker.Journal;
 using ColonizationTracker.Models;
 using ColonizationTracker.Services;
+using ColonizationTracker.Views;
 using ColonizationTracker.Views.Dialogs;
 
 namespace ColonizationTracker.ViewModels;
@@ -57,6 +59,25 @@ public sealed class MainViewModel : ObservableObject
     private readonly AggregationService _agg;
     private readonly JournalEventStore _store;
     private readonly DispatcherTimer _uiTimer;
+    private FloatingOverlayWindow? _overlay;
+    private volatile string _dockedSystem = "", _dockedStation = "";
+    private bool _purchasedDone; // 采购完毕提示态：显示「采购完毕」后隐藏，直到再次有欠购
+    private readonly DispatcherTimer _doneHideTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    private bool _floatOverlayEnabled;
+    /// <summary>悬浮窗开关（顶栏勾选，持久化）。</summary>
+    public bool FloatOverlayEnabled
+    {
+        get => _floatOverlayEnabled;
+        set
+        {
+            if (!SetField(ref _floatOverlayEnabled, value)) return;
+            _settings.FloatOverlayEnabled = value;
+            _db.WriteSettings(_settings);
+            if (value) ShowOverlay();
+            else _overlay?.Close();
+        }
+    }
     private JournalWatcher? _watcher;
     private AppSettings _settings;
 
@@ -104,6 +125,12 @@ public sealed class MainViewModel : ObservableObject
     private string _totalSubmittedText = "--";
     public string TotalSubmittedText { get => _totalSubmittedText; set => SetField(ref _totalSubmittedText, value); }
 
+    private string _totalPurchasedText = "--";
+    public string TotalPurchasedText { get => _totalPurchasedText; set => SetField(ref _totalPurchasedText, value); }
+
+    private string _totalPurchasedRemainingText = "--";
+    public string TotalPurchasedRemainingText { get => _totalPurchasedRemainingText; set => SetField(ref _totalPurchasedRemainingText, value); }
+
     private string _totalRemainingText = "--";
     public string TotalRemainingText { get => _totalRemainingText; set => SetField(ref _totalRemainingText, value); }
 
@@ -125,14 +152,15 @@ public sealed class MainViewModel : ObservableObject
     private Brush _todayTaskColor = Brushes.Gray;
     public Brush TodayTaskColor { get => _todayTaskColor; set => SetField(ref _todayTaskColor, value); }
 
-    private string _todayGoalText = "";
-    public string TodayGoalText { get => _todayGoalText; set => SetField(ref _todayGoalText, value); }
-
     private string _totalProgressText = "0.00";
     public string TotalProgressText { get => _totalProgressText; set => SetField(ref _totalProgressText, value); }
 
+    /// <summary>总进度主体色前景（RGB 水流动效由 TotalProgressEffect 叠加）。</summary>
     private Brush _totalProgressColor = Brushes.Gray;
     public Brush TotalProgressColor { get => _totalProgressColor; set => SetField(ref _totalProgressColor, value); }
+
+    /// <summary>总进度 RGB 水流动效（MainColor 随进度更新，Time 由窗口动画驱动）。</summary>
+    public FlowEffect TotalProgressEffect { get; } = new();
 
     private Brush _daysLeftColor = Brushes.Gray;
     public Brush DaysLeftColor { get => _daysLeftColor; set => SetField(ref _daysLeftColor, value); }
@@ -152,12 +180,14 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SelectAllStationsCommand { get; }
     public RelayCommand ClearStationSelectionCommand { get; }
     public RelayCommand ImportCsvCommand { get; }
+    public RelayCommand PasteImportCommand { get; }
     public RelayCommand ExportJsonCommand { get; }
     public RelayCommand ImportJsonCommand { get; }
     public RelayCommand OpenSettingsCommand { get; }
     public RelayCommand SetCapacityCommand { get; }
     public RelayCommand EditPurchasedCommand { get; }
     public RelayCommand EditSubmittedCommand { get; }
+    public RelayCommand EditRequiredCommand { get; }
     public RelayCommand CopyCommodityCommand { get; }
     public RelayCommand AddRecordCommand { get; }
     public RelayCommand InaraFetchCommand { get; }
@@ -171,10 +201,12 @@ public sealed class MainViewModel : ObservableObject
         _agg = new AggregationService(db);
         _store = store;
         _settings = db.ReadSettings();
+        _floatOverlayEnabled = _settings.FloatOverlayEnabled; // 直接赋值，不触发 setter 重复写库
         CapacityText = $"单趟 {_settings.CargoCapacity} 吨";
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_settings.UIRefreshIntervalMs) };
         _uiTimer.Tick += (_, _) => { _uiTimer.Stop(); RefreshData(); };
+        _doneHideTimer.Tick += (_, _) => { _doneHideTimer.Stop(); _overlay?.Hide(); };
 
         NewProjectCommand = new RelayCommand(_ => NewProject());
         DeleteProjectCommand = new RelayCommand(_ => DeleteProject(), _ => ActiveProject != null);
@@ -188,11 +220,13 @@ public sealed class MainViewModel : ObservableObject
         ClearStationSelectionCommand = new RelayCommand(_ => SetAllStations(false),
             _ => Stations.Any(s => s.IsSelected));
         ImportCsvCommand = new RelayCommand(_ => ImportCsv());
+        PasteImportCommand = new RelayCommand(_ => PasteImport(), _ => ActiveProject != null);
         ExportJsonCommand = new RelayCommand(_ => ExportJson());
         ImportJsonCommand = new RelayCommand(_ => ImportJson());
         OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
         EditPurchasedCommand = new RelayCommand(p => EditPurchased(p as MaterialRow));
         EditSubmittedCommand = new RelayCommand(p => EditSubmitted(p as MaterialRow));
+        EditRequiredCommand = new RelayCommand(p => EditRequired(p as MaterialRow));
         CopyCommodityCommand = new RelayCommand(p =>
         {
             if (p is MaterialRow row)
@@ -215,8 +249,35 @@ public sealed class MainViewModel : ObservableObject
         _store.Info += msg => AppendLog("ℹ️ " + msg);
         _store.Warning += msg => AppendLog("⚠️ " + msg);
         _store.DataChanged += ScheduleRefresh;
+        _store.BuyRecorded += OnBuyRecorded;
+        _store.SubmissionRecorded += (_, done) => PlayCommoditySound(done, isBuy: false);
+        _store.DockedAt += OnDockedAt;
+        _store.MarketOpened += OnMarketOpened;
 
         LoadProjects();
+        RestoreFromTradeHistory(); // 重启后悬浮窗直接显示最近交易站的欠购清单
+        if (_settings.FloatOverlayEnabled) ShowOverlay();
+    }
+
+    /// <summary>
+    /// 从交易历史恢复上下文（重启后悬浮窗与连续购买序列不依赖本次会话）：
+    /// 最近一条交易的站点作为停靠上下文；最近连续 buy 同一商品恢复连续计数。
+    /// </summary>
+    private void RestoreFromTradeHistory()
+    {
+        try
+        {
+            var trades = _repo.GetRecentTrades(30);
+            if (trades.Count == 0) return;
+
+            var latest = trades[0];
+            _dockedSystem = latest.SystemName;
+            _dockedStation = latest.StationName;
+        }
+        catch
+        {
+            // 恢复失败不影响启动
+        }
     }
 
     // ---------- 日志监听 ----------
@@ -230,7 +291,7 @@ public sealed class MainViewModel : ObservableObject
         var dir = _settings.JournalDirectory;
         if (!Directory.Exists(dir))
         {
-            StatusText = "🔴 日志目录不存在";
+            StatusText = "日志目录不存在";
             StatusColor = Brushes.Firebrick;
             AppendLog("⚠️ 日志目录不存在: " + dir);
             return;
@@ -243,9 +304,9 @@ public sealed class MainViewModel : ObservableObject
         {
             StatusText = state switch
             {
-                WatcherState.Ok => "🟢 监听中",
-                WatcherState.DirectoryMissing => "🔴 日志目录不存在",
-                _ => "🔴 监听异常",
+                WatcherState.Ok => "监听中",
+                WatcherState.DirectoryMissing => "日志目录不存在",
+                _ => "监听异常",
             };
             StatusColor = state == WatcherState.Ok ? Brushes.MediumSeaGreen : Brushes.Firebrick;
         });
@@ -253,7 +314,7 @@ public sealed class MainViewModel : ObservableObject
 
         if (_watcher.State == WatcherState.Ok)
         {
-            StatusText = "🟢 监听中";
+            StatusText = "监听中";
             StatusColor = Brushes.MediumSeaGreen;
             AppendLog($"✅ 开始监听: {dir}");
         }
@@ -314,14 +375,27 @@ public sealed class MainViewModel : ObservableObject
     {
         var pid = ActiveProject?.Id ?? 0;
         var rows = _agg.GetMaterialRows(pid);
-        MaterialRows.Clear();
-        foreach (var r in rows) MaterialRows.Add(r);
+        // 增量更新：商品顺序一致时按位替换（DataGrid 保留行容器，数值滚动/进度条动画生效）；
+        // 顺序变化（重导入改需求导致重排）时整体重建
+        var sameOrder = MaterialRows.Count == rows.Count &&
+                        MaterialRows.Zip(rows).All(p => p.First.Commodity == p.Second.Commodity);
+        if (sameOrder)
+        {
+            for (int i = 0; i < rows.Count; i++) MaterialRows[i] = rows[i];
+        }
+        else
+        {
+            MaterialRows.Clear();
+            foreach (var r in rows) MaterialRows.Add(r);
+        }
 
         var d = _agg.GetDashboard(pid, _settings.CargoCapacity);
 
         MaterialCountText = d.MaterialCount.ToString();
         TotalRequiredText = d.TotalRequired.ToString("N0");
         TotalSubmittedText = d.TotalSubmitted.ToString("N0");
+        TotalPurchasedText = d.TotalPurchased.ToString("N0");
+        TotalPurchasedRemainingText = d.TotalPurchasedRemaining.ToString("N0");
         TotalRemainingText = d.TotalRemaining.ToString("N0");
         TripsRemainingText = d.TripsRemaining < 0 ? "--" : d.TripsRemaining.ToString("N0");
         TripsPerDayText = d.TripsPerDay < 0 ? "--" : d.TripsPerDay.ToString("N0");
@@ -349,33 +423,23 @@ public sealed class MainViewModel : ObservableObject
             DaysLeftColor = d.IsUrgent ? Brushes.OrangeRed : Brushes.Gainsboro;
         }
 
-        // 今日任务：今日已运 vs 每日目标——欠运黄色、达标/超额绿色
+        // 今日任务：今日已运 vs 每日目标（预计每天搬运）——欠运黄色、达标/超额绿色
         TodayTaskText = $"{d.TodaySubmitted:N0} 吨";
-        if (d.TonsPerDay > 0)
-        {
-            TodayGoalText = $"每日目标 {d.TonsPerDay:N0} 吨";
-            TodayTaskColor = d.TodaySubmitted >= d.TonsPerDay
-                ? Brushes.MediumSeaGreen
-                : Brushes.Gold;
-        }
-        else if (d.TotalRemaining > 0)
-        {
-            TodayGoalText = "未设定每日目标（无截止日期）";
-            TodayTaskColor = d.TodaySubmitted > 0 ? Brushes.MediumSeaGreen : Brushes.Gray;
-        }
-        else
-        {
-            TodayGoalText = "已全部完成";
-            TodayTaskColor = d.TodaySubmitted > 0 ? Brushes.MediumSeaGreen : Brushes.Gray;
-        }
+        TodayTaskColor = d.TonsPerDay > 0
+            ? (d.TodaySubmitted >= d.TonsPerDay ? Brushes.MediumSeaGreen : Brushes.Gold)
+            : (d.TodaySubmitted > 0 ? Brushes.MediumSeaGreen : Brushes.Gray);
 
-        // 总进度：固定两位小数，颜色 0→100 红→黄→绿渐变
+        // 总进度：固定两位小数，颜色 0→100 红→黄→绿渐变；RGB 水流由 TotalProgressEffect 叠加
         TotalProgressText = d.TotalProgress.ToString("F2");
-        TotalProgressColor = ProgressBrush(d.TotalProgress);
+        var main = ComputeProgressColor(d.TotalProgress);
+        TotalProgressColor = new SolidColorBrush(main);
+        TotalProgressEffect.MainColor = main;
+
+        RefreshOverlay(); // 数据变化时同步悬浮窗欠购清单
     }
 
     /// <summary>进度 0..100 颜色渐变：红 #E5484D → 黄 #FFB020 → 绿 #4CAF50（与主题色一致）。</summary>
-    private static Brush ProgressBrush(double progress)
+    private static Color ComputeProgressColor(double progress)
     {
         var t = Math.Clamp(progress, 0, 100) / 100;
         double r, g, b;
@@ -393,7 +457,17 @@ public sealed class MainViewModel : ObservableObject
             g = 176 + (175 - 176) * k;
             b = 32 + (80 - 32) * k;
         }
-        return new SolidColorBrush(Color.FromRgb((byte)r, (byte)g, (byte)b));
+        return Color.FromRgb((byte)r, (byte)g, (byte)b);
+    }
+
+    /// <summary>按比例混合两色（用于生成柔和的流光色）。</summary>
+    private static Color Blend(Color a, Color b, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return Color.FromRgb(
+            (byte)(a.R + (b.R - a.R) * t),
+            (byte)(a.G + (b.G - a.G) * t),
+            (byte)(a.B + (b.B - a.B) * t));
     }
 
     // ---------- 工程操作 ----------
@@ -560,6 +634,45 @@ public sealed class MainViewModel : ObservableObject
         AppendLog($"✏️ 手动修正「{row.DisplayName}」各站已提交数量");
     }
 
+    /// <summary>手动修改勾选站点需求：输入新需求总数，按当前各站占比分配
+    /// （殖民站升级 / 清单变化时用；某站分到 0 则退出参与）。</summary>
+    public void EditRequired(MaterialRow? row)
+    {
+        if (row is null || ActiveProject is null) return;
+        var lines = new List<(Station Station, StationDemand Demand)>();
+        foreach (var svm in Stations.Where(s => s.IsSelected))
+        {
+            var demand = _repo.GetDemands(svm.Station.Id)
+                .FirstOrDefault(d => d.Commodity == row.Commodity && d.Required > 0);
+            if (demand is not null)
+                lines.Add((svm.Station, demand));
+        }
+        if (lines.Count == 0) return;
+
+        var dialog = new EditRequiredDialog(row.DisplayName, lines)
+        {
+            Owner = System.Windows.Application.Current.MainWindow,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var newTotal = dialog.NewTotal;
+        var oldTotal = lines.Sum(l => l.Demand.Required);
+        if (newTotal == oldTotal) return;
+
+        // 按原占比分配（向下取整，尾差补到最后一个站保证总和精确）
+        long allocated = 0;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            long share = i < lines.Count - 1
+                ? (long)((double)lines[i].Demand.Required / oldTotal * newTotal)
+                : newTotal - allocated;
+            if (i < lines.Count - 1) allocated += share;
+            _repo.UpsertDemand(lines[i].Station.Id, row.Commodity, row.DisplayName, share);
+        }
+        RefreshData();
+        AppendLog($"✏️ 手动修改「{row.DisplayName}」需求: {oldTotal:N0} → {newTotal:N0}");
+    }
+
     /// <summary>添加记录（补记提交）：选站点/材料/数量（趟数 × 运力 或 总数），追加而非覆写。</summary>
     private void AddRecord()
     {
@@ -571,15 +684,202 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var dialog = new AddRecordDialog(stations, _settings.CargoCapacity, _repo.GetDemands)
+        var dialog = new AddRecordDialog(stations, _settings.CargoCapacity, _repo.GetDemands,
+            // 材料后缀「已购」数据源：当前工程库存（归属模式）
+            c => _repo.GetAllStock(ActiveProject.Id, _settings.StockIsolated)
+                .FirstOrDefault(s => s.Commodity == c)?.Quantity ?? 0)
         {
             Owner = System.Windows.Application.Current.MainWindow,
         };
         if (dialog.ShowDialog() != true) return;
 
+        if (dialog.RecordType == 1)
+        {
+            // 购买：库存池累加（记入当前工程），不写站点进度/每日提交量
+            _repo.AddStock(dialog.CommodityKey, dialog.DisplayName, dialog.Amount);
+            RefreshData();
+            AppendLog($"➕ 添加记录: 购买 {dialog.DisplayName} ×{dialog.Amount:N0}（记入当前工程库存）");
+            var buyDone = false;
+            if (ActiveProject is { } buyProj)
+            {
+                var row = _agg.GetMaterialRows(buyProj.Id)
+                    .FirstOrDefault(r => r.Commodity == dialog.CommodityKey);
+                // 购买完成 = 本次购买使「已购买」跨过需求 100%
+                buyDone = row != null && row.Required > 0 &&
+                       row.PurchasedDisplay - dialog.Amount < row.Required &&
+                       row.PurchasedDisplay >= row.Required;
+            }
+            PlayCommoditySound(buyDone, isBuy: true);
+            return;
+        }
+
         _repo.RecordSubmission(dialog.StationId, dialog.CommodityKey, dialog.DisplayName, dialog.Amount);
         RefreshData();
-        AppendLog($"➕ 添加记录: {dialog.DisplayName} ×{dialog.Amount:N0} → {dialog.StationName}（已提交追加、库存扣减）");
+        AppendLog($"➕ 添加记录: 提交 {dialog.DisplayName} ×{dialog.Amount:N0} → {dialog.StationName}（已提交追加、库存扣减）");
+        // 手动补记 = 提交事件：本次提交使「已提交」跨过勾选站点需求 100% 才算完成
+        var done = false;
+        if (ActiveProject is { } proj)
+        {
+            var row = _agg.GetMaterialRows(proj.Id).FirstOrDefault(r => r.Commodity == dialog.CommodityKey);
+            done = row != null && row.Required > 0 &&
+                   row.Submitted - dialog.Amount < row.Required && row.Submitted >= row.Required;
+        }
+        PlayCommoditySound(done, isBuy: false);
+    }
+
+    /// <summary>事件音效：completedNow = 本次事件（购买/提交）正好使其目标跨过需求 100%。
+    /// 完成只看本事件类型对应进度（提交不看购买量），跨过门槛仅触发一次；切 UI 线程播放。</summary>
+    private void PlayCommoditySound(bool completedNow, bool isBuy)
+    {
+        var kind = completedNow ? SoundKind.Complete : (isBuy ? SoundKind.Buy : SoundKind.Submit);
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => SoundService.Play(kind));
+    }
+
+    // ---------- 购买辅助：悬浮窗 + 音效 ----------
+
+    /// <summary>购买成功：播放音效（完成判定由事件层计算）。</summary>
+    private void OnBuyRecorded(string commodity, bool completed)
+    {
+        PlayCommoditySound(completed, isBuy: true);
+    }
+
+    /// <summary>停靠：刷新悬浮窗。</summary>
+    private void OnDockedAt(string system, string station)
+    {
+        _dockedSystem = system;
+        _dockedStation = station;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(RefreshOverlay);
+    }
+
+    /// <summary>市场数据就绪（停靠后自动输出）：刷新悬浮窗。</summary>
+    private void OnMarketOpened(string system, string station)
+    {
+        _dockedSystem = system;
+        _dockedStation = station;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(RefreshOverlay);
+    }
+
+    private Window? _attachedMain; // 已挂接激活/失活事件的主窗口（防重复订阅）
+
+    /// <summary>挂接主窗口激活/失活事件（幂等；主窗口晚于 VM 构造创建，须在窗口 Show 后调用一次）。</summary>
+    public void AttachOverlayToMainWindow()
+    {
+        AttachOverlayEvents();
+        // 挂接时立即应用当前状态（如主窗口已激活且悬浮窗锁定 → 隐藏）
+        if (System.Windows.Application.Current?.MainWindow is { IsActive: true } && _overlay is { Locked: true })
+            _overlay.Hide();
+    }
+
+    private void ShowOverlay()
+    {
+        if (_overlay is null)
+        {
+            _overlay = new FloatingOverlayWindow();
+            _overlay.Closed += (_, _) => _overlay = null;
+            _overlay.Moved += SaveOverlayPosition; // 拖动结束 → 持久化位置
+            _overlay.LockStateChanged += () => // 悬浮窗按钮锁定 → 写设置
+            {
+                _settings.FloatOverlayLocked = true;
+                _db.WriteSettings(_settings);
+            };
+        }
+        AttachOverlayEvents(); // 主窗口可能晚于 VM 构造创建，须幂等挂接
+        _overlay.Locked = _settings.FloatOverlayLocked;
+        _overlay.RestorePosition(_settings.FloatOverlayX, _settings.FloatOverlayY);
+        RefreshOverlay();
+        // 锁定 + 主窗口激活 → 隐藏（不遮挡操作）；未锁定（拖动/操作态）→ 始终显示
+        if (System.Windows.Application.Current?.MainWindow is { IsActive: true } && _overlay.Locked)
+            _overlay.Hide();
+        else if (!_overlay.IsVisible)
+            _overlay.Show();
+    }
+
+    /// <summary>挂接主窗口激活/失活事件（幂等）：锁定态在主窗口激活时隐藏、
+    /// 失活（游戏/后台）恢复显示；未锁定态始终显示以便拖动。</summary>
+    private void AttachOverlayEvents()
+    {
+        if (System.Windows.Application.Current?.MainWindow is not { } main || _attachedMain == main) return;
+        _attachedMain = main;
+        main.Activated += (_, _) =>
+        {
+            if (_overlay is { Locked: true }) _overlay.Hide();
+        };
+        main.Deactivated += (_, _) =>
+        {
+            if (!_floatOverlayEnabled || _overlay is null || _purchasedDone) return;
+            RefreshOverlay(); // 恢复显示前刷新（隐藏期间内容可能已过期）
+            if (!_overlay.IsVisible) _overlay.Show();
+        };
+    }
+
+    /// <summary>设置保存后应用悬浮窗状态（显示开关/锁定/位置）。</summary>
+    private void ApplyOverlaySettings()
+    {
+        if (_settings.FloatOverlayEnabled) ShowOverlay();
+        else _overlay?.Close();
+    }
+
+    /// <summary>悬浮窗拖动结束：持久化位置。</summary>
+    private void SaveOverlayPosition()
+    {
+        if (_overlay is null) return;
+        _settings.FloatOverlayX = _overlay.Left;
+        _settings.FloatOverlayY = _overlay.Top;
+        _db.WriteSettings(_settings);
+    }
+
+    /// <summary>刷新悬浮窗内容（勾选站点分组欠购清单，始终有数据；须在 UI 线程调用）。
+    /// 窗口隐藏（主窗口激活）期间同样刷新，恢复显示时内容即最新。</summary>
+    private void RefreshOverlay()
+    {
+        if (_overlay is null) return;
+        var pid = ActiveProject?.Id ?? 0;
+        if (pid == 0)
+        {
+            _overlay.UpdateGroups("本站欠购", []);
+            return;
+        }
+        try
+        {
+            var groups = _agg.GetShortfallGroups(pid, _dockedSystem, _dockedStation, maxRows: 5);
+            if (groups.Count == 0)
+            {
+                // 采购完毕：显示「采购完毕」提示后隐藏，直到再次出现欠购清单
+                if (!_purchasedDone)
+                {
+                    _purchasedDone = true;
+                    _overlay.UpdateGroups("采购完毕", []);
+                    if (!_overlay.IsVisible) _overlay.Show();
+                    _doneHideTimer.Stop();
+                    _doneHideTimer.Start();
+                }
+                return;
+            }
+            _purchasedDone = false;
+            _doneHideTimer.Stop();
+
+            string title;
+            if (groups.Any(g => g.Label is null))
+            {
+                // 本站相关（本站需求/本站确认有售）的商品存在 → 标题带站名
+                title = _dockedStation.Length > 0 ? $"欠购清单 · {_dockedStation}" : "欠购清单";
+            }
+            else if (groups.Count == 1 && groups[0].Label is { } label)
+            {
+                // 无本站相关商品 → 来源标签直接作标题（诚实标注），取消分割线
+                title = label;
+                groups = [new ShortfallGroup(null, groups[0].Rows)];
+            }
+            else
+            {
+                title = "欠购清单";
+            }
+            _overlay.UpdateGroups(title, groups);
+        }
+        catch
+        {
+            // 刷新失败不影响主流程
+        }
     }
 
     /// <summary>
@@ -625,43 +925,72 @@ public sealed class MainViewModel : ObservableObject
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }
-
-            long? targetStation = null;
-            if (rows.All(r => r.StationName is null))
-            {
-                // 无站名列：应用到选中的单个站点
-                var checkedStations = Stations.Where(s => s.IsSelected).ToList();
-                if (checkedStations.Count == 1)
-                {
-                    targetStation = checkedStations[0].Station.Id;
-                }
-                else
-                {
-                    var picker = new StationPickerDialog(Stations.Select(s => s.Station).ToList(),
-                        checkedStations.Count > 1 ? "已勾选多个站点，请选择目标站点" : "请选择要导入的站点");
-                    if (picker.ShowDialog() != true) return;
-                    targetStation = picker.SelectedStation?.Id;
-                    if (targetStation is null) return;
-                }
-            }
-
-            var (newStationIds, demandCount) =
-                ImportExportService.ImportDemands(_db, ActiveProject.Id, targetStation, rows);
-            LoadStations();
-            // 自动勾选本次新建的站点，方便立即统计
-            foreach (var id in newStationIds)
-            {
-                var svm = Stations.FirstOrDefault(s => s.Station.Id == id);
-                if (svm is not null && !svm.IsSelected) svm.IsSelected = true;
-            }
-            RefreshData();
-            AppendLog($"✅ 导入 {demandCount} 条需求（新建站点 {newStationIds.Count} 个，已自动勾选）");
+            ImportRows(rows);
         }
         catch (Exception ex)
         {
             System.Windows.MessageBox.Show($"导入失败: {ex.Message}", "导入错误",
                 System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
         }
+    }
+
+    /// <summary>粘贴导入：多行文本（格式与 CSV 文件一致），复用同一落库路径。</summary>
+    private void PasteImport()
+    {
+        if (ActiveProject is null) return;
+        var dialog = new PasteImportDialog { Owner = System.Windows.Application.Current.MainWindow };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var rows = ImportExportService.ParseDemandCsvText(dialog.InputText);
+            if (rows.Count == 0)
+            {
+                System.Windows.MessageBox.Show("未解析到有效数据行。", "导入失败",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return;
+            }
+            ImportRows(rows);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show($"导入失败: {ex.Message}", "导入错误",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>导入落库共用：无站名列时选目标站，按站名/星系匹配或新建站点，自动勾选新站。</summary>
+    private void ImportRows(List<ImportExportService.CsvDemandRow> rows)
+    {
+        long? targetStation = null;
+        if (rows.All(r => r.StationName is null))
+        {
+            // 无站名列：应用到选中的单个站点
+            var checkedStations = Stations.Where(s => s.IsSelected).ToList();
+            if (checkedStations.Count == 1)
+            {
+                targetStation = checkedStations[0].Station.Id;
+            }
+            else
+            {
+                var picker = new StationPickerDialog(Stations.Select(s => s.Station).ToList(),
+                    checkedStations.Count > 1 ? "已勾选多个站点，请选择目标站点" : "请选择要导入的站点");
+                if (picker.ShowDialog() != true) return;
+                targetStation = picker.SelectedStation?.Id;
+                if (targetStation is null) return;
+            }
+        }
+
+        var (newStationIds, demandCount) =
+            ImportExportService.ImportDemands(_db, ActiveProject.Id, targetStation, rows);
+        LoadStations();
+        // 自动勾选本次新建的站点，方便立即统计
+        foreach (var id in newStationIds)
+        {
+            var svm = Stations.FirstOrDefault(s => s.Station.Id == id);
+            if (svm is not null && !svm.IsSelected) svm.IsSelected = true;
+        }
+        RefreshData();
+        AppendLog($"✅ 导入 {demandCount} 条需求（新建站点 {newStationIds.Count} 个，已自动勾选）");
     }
 
     private void ExportJson()
@@ -720,6 +1049,7 @@ public sealed class MainViewModel : ObservableObject
             _db.WriteSettings(_settings);
             CapacityText = $"单趟 {_settings.CargoCapacity} 吨";
             _uiTimer.Interval = TimeSpan.FromMilliseconds(_settings.UIRefreshIntervalMs);
+            ApplyOverlaySettings(); // 悬浮窗显示/锁定/位置即时生效
             RestartWatcher();
             RefreshData();
             AppendLog("⚙️ 设置已更新");

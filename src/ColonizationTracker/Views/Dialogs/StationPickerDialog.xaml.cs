@@ -8,6 +8,7 @@ public partial class StationPickerDialog : Window
     public StationPickerDialog(IReadOnlyList<Station> stations, string hint)
     {
         InitializeComponent();
+        ColonizationTracker.Services.TitleBarHelper.ApplyDark(this);
         HintText.Text = hint;
         StationCombo.ItemsSource = stations;
         if (stations.Count > 0) StationCombo.SelectedIndex = 0;

@@ -123,6 +123,72 @@ public sealed class DatabaseService : IDisposable
             Date TEXT PRIMARY KEY,
             Amount INTEGER NOT NULL DEFAULT 0);
         """,
+        // v5: 商品 key 规范化（剔除连字符/下划线/空白）——旧导入数据按显示名归一化时
+        // 保留连字符（"Non-Lethal Weapons" → "non-lethalweapons"），而 ED 日志内部名为
+        // 无连字符（"NonLethalWeapons" → "nonlethalweapons"），导致购买过滤失配。
+        // 冲突行 UPSERT 累加合并后删除旧 key 行；幂等，可重复执行。
+        // 注意：StockItems 冲突目标用无列名的 ON CONFLICT DO UPDATE——v8 把唯一键改为
+        // (ProjectId, Commodity) 后，ON CONFLICT(Commodity) 在重跑时会失效，无列名写法
+        // 对旧表（UNIQUE(Commodity)）与新表均适用。
+        """
+        INSERT INTO StationDemands(StationId, Commodity, DisplayName, Required, Submitted)
+        SELECT StationId, REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ',''),
+               DisplayName, Required, Submitted
+        FROM StationDemands
+        WHERE Commodity != REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ','')
+        ON CONFLICT(StationId, Commodity) DO UPDATE SET
+            Required = Required + excluded.Required,
+            Submitted = Submitted + excluded.Submitted;
+        DELETE FROM StationDemands
+        WHERE Commodity != REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ','');
+
+        INSERT INTO StockItems(Commodity, DisplayName, Quantity)
+        SELECT REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ',''),
+               DisplayName, Quantity
+        FROM StockItems
+        WHERE Commodity != REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ','')
+        ON CONFLICT DO UPDATE SET
+            Quantity = Quantity + excluded.Quantity;
+        DELETE FROM StockItems
+        WHERE Commodity != REPLACE(REPLACE(REPLACE(Commodity,'-',''),'_',''),' ','');
+        """,
+        // v6: 交易历史（每次成功购买/提交一条，重启后恢复悬浮窗站点与连续购买序列）
+        // IF NOT EXISTS：迁移脚本可能因测试回退 user_version 而重跑，须幂等
+        """
+        CREATE TABLE IF NOT EXISTS TradeHistory(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            Timestamp TEXT NOT NULL,
+            Kind TEXT NOT NULL,
+            Commodity TEXT NOT NULL,
+            DisplayName TEXT NOT NULL,
+            Count INTEGER NOT NULL,
+            SystemName TEXT NOT NULL,
+            StationName TEXT NOT NULL);
+        """,
+        // v7: 悬浮窗默认全开（显示 + 锁定）。旧库可能从未设置过，强制开启一次；
+        // 位置（floatOverlayX/Y）保持 NaN 走默认右缘顶部。
+        """
+        INSERT OR REPLACE INTO Settings(Key, Value) VALUES('floatOverlay', 'True');
+        INSERT OR REPLACE INTO Settings(Key, Value) VALUES('floatOverlayLocked', 'True');
+        """,
+        // v8: 库存归属购买时的勾选工程——StockItems 加 ProjectId 列，
+        // 唯一键改为 (ProjectId, Commodity)。SQLite 不能 ALTER 加 UNIQUE，
+        // 整表重建（CREATE IF NOT EXISTS 天然幂等，测试回退 user_version 重跑安全）。
+        // 旧数据回填为当前激活工程（未设置时为 0 = 全局兜底，任何工程查询都计入）。
+        """
+        CREATE TABLE IF NOT EXISTS StockItemsNew(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ProjectId INTEGER NOT NULL DEFAULT 0,
+            Commodity TEXT NOT NULL,
+            DisplayName TEXT NOT NULL,
+            Quantity INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(ProjectId, Commodity));
+        INSERT INTO StockItemsNew(ProjectId, Commodity, DisplayName, Quantity)
+        SELECT COALESCE((SELECT Value FROM Settings WHERE Key='activeProjectId'), 0),
+               Commodity, DisplayName, Quantity FROM StockItems;
+        DROP TABLE IF EXISTS StockItems;
+        ALTER TABLE StockItemsNew RENAME TO StockItems;
+        """,
     };
 
     /// <summary>创建仅供本次读取使用的连接，调用方必须 Dispose。</summary>
@@ -197,6 +263,17 @@ public sealed class DatabaseService : IDisposable
         if (GetSetting("journalDirectory") is { Length: > 0 } d) s.JournalDirectory = d;
         if (long.TryParse(GetSetting("cargoCapacity"), out var c) && c > 0) s.CargoCapacity = c;
         if (bool.TryParse(GetSetting("filterBuy"), out var f)) s.FilterMarketBuyToProject = f;
+        if (bool.TryParse(GetSetting("stockIsolated"), out var si)) s.StockIsolated = si;
+        if (bool.TryParse(GetSetting("floatOverlay"), out var fo)) s.FloatOverlayEnabled = fo;
+        if (bool.TryParse(GetSetting("floatOverlayLocked"), out var fl)) s.FloatOverlayLocked = fl;
+        if (double.TryParse(GetSetting("floatOverlayX"),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var fx))
+            s.FloatOverlayX = fx;
+        if (double.TryParse(GetSetting("floatOverlayY"),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var fy))
+            s.FloatOverlayY = fy;
         if (int.TryParse(GetSetting("uiRefreshMs"), out var r) && r > 0) s.UIRefreshIntervalMs = r;
         return s;
     }
@@ -206,6 +283,13 @@ public sealed class DatabaseService : IDisposable
         SetSetting("journalDirectory", s.JournalDirectory);
         SetSetting("cargoCapacity", s.CargoCapacity.ToString());
         SetSetting("filterBuy", s.FilterMarketBuyToProject.ToString());
+        SetSetting("stockIsolated", s.StockIsolated.ToString());
+        SetSetting("floatOverlay", s.FloatOverlayEnabled.ToString());
+        SetSetting("floatOverlayLocked", s.FloatOverlayLocked.ToString());
+        SetSetting("floatOverlayX", s.FloatOverlayX.ToString("R",
+            System.Globalization.CultureInfo.InvariantCulture));
+        SetSetting("floatOverlayY", s.FloatOverlayY.ToString("R",
+            System.Globalization.CultureInfo.InvariantCulture));
         SetSetting("uiRefreshMs", s.UIRefreshIntervalMs.ToString());
     }
 

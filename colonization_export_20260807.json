@@ -1,0 +1,133 @@
+{
+  "Version": 1,
+  "Projects": [
+    {
+      "Name": "Col 359 Sector MR-V d2-97",
+      "Deadline": "2026-08-31",
+      "Stations": [
+        {
+          "Name": "Conti Depot",
+          "System": "Col 359 Sector MR-V d2-97",
+          "Alias": "\u4E3B\u7AD9",
+          "Description": null,
+          "Demands": [
+            {
+              "Commodity": "steel",
+              "DisplayName": "Steel",
+              "Required": 19436,
+              "Submitted": 10512
+            },
+            {
+              "Commodity": "cmmcomposite",
+              "DisplayName": "CMM Composite",
+              "Required": 14241,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "aluminium",
+              "DisplayName": "Aluminium",
+              "Required": 12555,
+              "Submitted": 1168
+            },
+            {
+              "Commodity": "titanium",
+              "DisplayName": "Titanium",
+              "Required": 11660,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "liquidoxygen",
+              "DisplayName": "Liquid oxygen",
+              "Required": 4976,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "water",
+              "DisplayName": "Water",
+              "Required": 2209,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "ceramiccomposites",
+              "DisplayName": "Ceramic Composites",
+              "Required": 1327,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "polymers",
+              "DisplayName": "Polymers",
+              "Required": 1166,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "insulatingmembrane",
+              "DisplayName": "Insulating Membrane",
+              "Required": 824,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "copper",
+              "DisplayName": "Copper",
+              "Required": 764,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "superconductors",
+              "DisplayName": "Superconductors",
+              "Required": 342,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "foodcartridges",
+              "DisplayName": "Food Cartridges",
+              "Required": 242,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "semiconductors",
+              "DisplayName": "Semiconductors",
+              "Required": 221,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "computercomponents",
+              "DisplayName": "Computer Components",
+              "Required": 205,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "fruitandvegetables",
+              "DisplayName": "Fruit and Vegetables",
+              "Required": 145,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "waterpurifiers",
+              "DisplayName": "Water Purifiers",
+              "Required": 105,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "powergenerators",
+              "DisplayName": "Power Generators",
+              "Required": 65,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "medicaldiagnosticequipment",
+              "DisplayName": "Medical Diagnostic Equipment",
+              "Required": 25,
+              "Submitted": 0
+            },
+            {
+              "Commodity": "non-lethalweapons",
+              "DisplayName": "Non-Lethal Weapons",
+              "Required": 25,
+              "Submitted": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
